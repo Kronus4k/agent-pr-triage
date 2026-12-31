@@ -7,15 +7,12 @@ import os
 import time
 import urllib.request
 
-import duckdb
-from huggingface_hub import HfApi, hf_hub_download
+from pr_triage.dataset import connect
 
-RELEASE = "hao-li/AIDev"
 PER_AGENT = 400
 BATCH = 20
-FIELDS = """createdAt bodyText userContentEdits(first: 100) { totalCount nodes { editedAt } }
- timelineItems(itemTypes: [RENAMED_TITLE_EVENT], first: 50) { nodes { ... on RenamedTitleEvent { createdAt } } }
- changedFiles additions deletions"""
+FIELDS = """createdAt userContentEdits(first: 100) { totalCount nodes { editedAt } }
+ timelineItems(itemTypes: [RENAMED_TITLE_EVENT], first: 50) { nodes { ... on RenamedTitleEvent { createdAt } } }"""
 
 
 def graphql(query: str) -> dict:
@@ -33,11 +30,9 @@ def graphql(query: str) -> dict:
 
 
 def main() -> None:
-    sha = HfApi().dataset_info(RELEASE).sha
-    path = hf_hub_download(RELEASE, "pull_request.parquet", repo_type="dataset", revision=sha)
-    con = duckdb.connect()
+    con = connect("pull_request")
     rows = con.execute(f"""SELECT id, agent, split_part(repo_url, '/repos/', 2), number, created_at::TIMESTAMPTZ,
-        merged_at IS NULL FROM read_parquet('{path}') WHERE created_at < '2026-01-30'
+        merged_at IS NULL FROM pull_request_file WHERE created_at < '2026-01-30'
         QUALIFY row_number() OVER (PARTITION BY agent ORDER BY hash(id)) <= {PER_AGENT}""").fetchall()
     con.execute("""CREATE TABLE e(agent VARCHAR, not_merged BOOL, opened TIMESTAMPTZ, edited TIMESTAMPTZ[],
         renamed TIMESTAMPTZ[], total INT)""")

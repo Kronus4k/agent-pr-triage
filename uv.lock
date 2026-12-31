@@ -1687,6 +1687,7 @@ source = { editable = "." }
 dependencies = [
     { name = "duckdb" },
     { name = "huggingface-hub" },
+    { name = "pyyaml" },
 ]
 
 [package.optional-dependencies]
@@ -1719,6 +1720,7 @@ requires-dist = [
     { name = "pandas", marker = "extra == 'model'" },
     { name = "pyarrow", marker = "extra == 'model'" },
     { name = "pytest", marker = "extra == 'dev'" },
+    { name = "pyyaml" },
     { name = "ruff", marker = "extra == 'dev'" },
     { name = "scikit-learn", marker = "extra == 'model'" },
 ]

@@ -1,0 +1,15 @@
+name: pr_triage
+version: "0.1.0"
+config-version: 2
+profile: pr_triage
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+target-path: "target"
+
+vars:
+  # The one place for the label settings. Python reads this file too.
+  # A PR counts as not merged when it has no merge within this many days after opening.
+  label_window_days: 60
+  # AIDev v5 covers PRs opened up to March 31, 2026 (UTC).
+  dataset_cutoff: "2026-04-01 00:00:00"
