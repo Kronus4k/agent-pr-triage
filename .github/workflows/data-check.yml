@@ -4,7 +4,7 @@ on:
   push:
     paths:
       - src/pr_triage/inspect_releases.py
-      - src/pr_triage/data_check.py
+      - src/pr_triage/edit_check.py
       - src/pr_triage/edit_check.py
       - .github/workflows/data-check.yml
   workflow_dispatch:

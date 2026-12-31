@@ -60,8 +60,8 @@ def main() -> None:
                 r[1], r[5], pr["createdAt"], [n["editedAt"] for n in edits["nodes"]],
                 [n["createdAt"] for n in pr["timelineItems"]["nodes"]], edits["totalCount"]])
     print("asked", len(rows), "missing", missing)
-    con.sql("""WITH x AS (SELECT *, len(list_filter(edited, t -> t > opened + INTERVAL 1 MINUTE)) > 0 body_edited,
-        len(list_filter(renamed, t -> t > opened + INTERVAL 1 MINUTE)) > 0 title_edited FROM e)
+    con.sql("""WITH x AS (SELECT *, len(list_filter(edited, lambda t: t > opened + INTERVAL 1 MINUTE)) > 0 body_edited,
+        len(list_filter(renamed, lambda t: t > opened + INTERVAL 1 MINUTE)) > 0 title_edited FROM e)
         SELECT agent, count(*) n, avg(body_edited::INT) body_edited, avg(title_edited::INT) title_edited,
         avg(not_merged::INT) FILTER (body_edited) nm_if_body_edited,
         avg(not_merged::INT) FILTER (NOT body_edited) nm_if_not FROM x GROUP BY 1 ORDER BY 1""").show(max_width=200)
