@@ -1,0 +1,34 @@
+name: snowflake-smoke
+# Shows that GitHub can log in to Snowflake with a short-lived token and use only its own database.
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/snowflake-smoke.yml
+      - sql/smoke_test.sql
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    environment: snowflake
+    timeout-minutes: 10
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the secret and hide it in every spelling
+        run: |
+          test -n "$SNOWFLAKE_ACCOUNT" || { echo "The secret SNOWFLAKE_ACCOUNT is missing."; exit 1; }
+          echo "::add-mask::${SNOWFLAKE_ACCOUNT,,}"
+          echo "::add-mask::${SNOWFLAKE_ACCOUNT^^}"
+          lower="${SNOWFLAKE_ACCOUNT,,}"; echo "::add-mask::${lower//_/-}"
+      - uses: snowflakedb/snowflake-actions@v3
+        with:
+          use-oidc: true
+      - name: Write and read a small table
+        run: snow sql -x --role PR_TRIAGE_ROLE --warehouse PR_TRIAGE_WH --database PR_TRIAGE_DB -f sql/smoke_test.sql
