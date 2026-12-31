@@ -10,12 +10,12 @@ RELEASE = "hao-li/AIDev"
 
 def main() -> None:
     sha = HfApi().dataset_info(RELEASE).sha
-    print(open(hf_hub_download(RELEASE, "README.md", repo_type="dataset", revision=sha)).read()[:14000])
     con = duckdb.connect()
-    con.execute("INSTALL httpfs; LOAD httpfs; SET preserve_insertion_order=false")
+    con.execute("SET preserve_insertion_order=false")
     for name in ["pull_request", "all_pull_request", "pr_timeline", "pr_commits", "repository", "all_repository",
-                 "all_user", "related_issue", "issue"]:
-        con.execute(f"CREATE VIEW {name}_file AS FROM read_parquet('hf://datasets/{RELEASE}@{sha}/{name}.parquet')")
+                 "all_user", "related_issue"]:
+        path = hf_hub_download(RELEASE, f"{name}.parquet", repo_type="dataset", revision=sha)
+        con.execute(f"CREATE VIEW {name}_file AS FROM read_parquet('{path}')")
 
     def show(title: str, sql: str) -> None:
         start = time.time()
@@ -55,6 +55,16 @@ def main() -> None:
                 k AS (SELECT p.* FROM {src} p, c WHERE created_at <= cutoff - INTERVAL {days} DAY)
                 SELECT count(*) kept, avg((merged_at IS NULL OR merged_at > created_at + INTERVAL {days} DAY)::INT)
                 not_merged, sum((merged_at > created_at + INTERVAL {days} DAY)::INT) late_merges FROM k""")
+        show(f"{src}: were old PRs observed until the cutoff?", f"""SELECT date_trunc('month', created_at)::DATE m,
+            count(*) n, max(closed_at) last_close, avg((closed_at IS NULL)::INT) still_open,
+            sum((merged_at > created_at + INTERVAL 60 DAY)::INT) merged_after_60,
+            sum((closed_at >= '2026-02-01')::INT) closed_since_feb, sum((closed_at >= '2025-12-01')::INT) closed_since_dec
+            FROM {src} GROUP BY 1 ORDER BY 1""")
+        show(f"{src}: hours to merge", f"""SELECT agent, quantile_cont(epoch(merged_at - created_at)/3600,
+            [0.1,0.25,0.5,0.75,0.9,0.99]) q, avg((merged_at < created_at + INTERVAL 5 MINUTE)::INT) in_5_min
+            FROM {src} WHERE merged_at IS NOT NULL GROUP BY 1""")
+    show("overlap", """SELECT count(*) n, count(a.id) in_all, avg((a.merged_at IS NOT DISTINCT FROM p.merged_at)::INT)
+        same_ending FROM pull_request p LEFT JOIN all_pull_request a ON a.id=p.id""")
     con.execute("CREATE TABLE repository AS FROM repository_file")
     show("repository", """SELECT count(*), min(stars), median(stars), max(stars), count(language), count(license),
         sum(is_forked::INT) forks FROM repository""")
@@ -83,6 +93,8 @@ def main() -> None:
     show("does a missing early commit reveal the ending?", """SELECT agent, before_open>0 has_before, force_pushes>0
         forced, count(*) n, avg(not_merged::INT) not_merged FROM commits GROUP BY ALL ORDER BY 1,2,3""")
     show("renamed", "SELECT agent, renames>0 renamed, count(*) n, avg(not_merged::INT) nm FROM commits GROUP BY ALL ORDER BY 1,2")
+    show("samples of renamed and committed events", """SELECT event, left(message, 150) message, commit_id IS NOT NULL c
+        FROM pr_timeline_file WHERE event IN ('renamed','committed','head_ref_force_pushed') LIMIT 12""")
     show("pr_commits coverage", "SELECT count(*) n, count(DISTINCT pr_id) prs FROM pr_commits_file")
     show("related issues", """SELECT source, count(*) n, count(DISTINCT pr_id) prs FROM related_issue_file GROUP BY 1""")
 
