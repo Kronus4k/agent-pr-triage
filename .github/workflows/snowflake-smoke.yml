@@ -18,7 +18,7 @@ jobs:
     env:
       SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Check the secret and hide it in every spelling
@@ -27,7 +27,7 @@ jobs:
           echo "::add-mask::${SNOWFLAKE_ACCOUNT,,}"
           echo "::add-mask::${SNOWFLAKE_ACCOUNT^^}"
           lower="${SNOWFLAKE_ACCOUNT,,}"; echo "::add-mask::${lower//_/-}"
-      - uses: snowflakedb/snowflake-actions@v3
+      - uses: snowflakedb/snowflake-actions@39282d1b227a23e62b8bf4884d424eee3f64b123 # v3
         with:
           use-oidc: true
       - name: Write and read a small table
