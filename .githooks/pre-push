@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Turn on with: git config core.hooksPath .githooks
+set -euo pipefail
+zero='^0+$'
+while read -r _ local_sha _ remote_sha; do
+  [[ "$local_sha" =~ $zero ]] && continue
+  bash scripts/check_commit_identity.sh "$local_sha"
+done
