@@ -199,7 +199,7 @@ def collect(rows: list[tuple], folder: pathlib.Path, budget: Budget) -> Counter:
 
 
 def report(con: duckdb.DuckDBPyConnection, folder: pathlib.Path) -> None:
-    """Counts only. Shows no ending of PRs from 2026, because that is the test period."""
+    """Counts only. Shows no ending of PRs opened after November 1, 2025: later months test or check a model."""
     if not known_ids(folder):
         return
     con.sql(f"""SELECT strftime(opened, '%Y-%m') opened_month, count(*) asked, count(*) FILTER (status = 'found') found,
@@ -220,7 +220,7 @@ def report(con: duckdb.DuckDBPyConnection, folder: pathlib.Path) -> None:
 def prepare(con: duckdb.DuckDBPyConnection, source: str) -> None:
     con.execute(f"""CREATE TABLE wanted AS SELECT id::BIGINT pr_id, split_part(repo_url, '/repos/', 2) repo,
         "number" pr_number, created_at, agent, (created_at::TIMESTAMPTZ)::TIMESTAMP opened,
-        CASE WHEN created_at < '2026'
+        CASE WHEN created_at < '2025-11-02'
             THEN merged_at IS NULL OR merged_at::TIMESTAMPTZ > created_at::TIMESTAMPTZ + INTERVAL 60 DAY END not_merged
         FROM {source}""")
 

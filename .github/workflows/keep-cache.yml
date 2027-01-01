@@ -1,5 +1,6 @@
 name: keep-cache
 # GitHub deletes a cache after 7 days without use. Reading the opening texts again takes hours, so this job uses them.
+# GitHub stops this schedule after 60 days without a commit.
 on:
   push:
     branches: [main]

@@ -44,7 +44,7 @@ jobs:
           path: data/opening
           key: opening-text-${{ github.run_id }}-${{ github.run_attempt }}-rest
       - name: November and December 2025
-        run: uv run --no-sync python -m pr_triage.opening_text late2025 --limit "$LIMIT" --minutes 200
+        run: uv run --no-sync python -m pr_triage.opening_text late2025 --limit "$LIMIT" --minutes 110
       - if: ${{ !cancelled() }}
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
