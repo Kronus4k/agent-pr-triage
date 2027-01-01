@@ -18,7 +18,7 @@ Title and body change after opening, so version 1 cannot use them. See [the data
 **Rules**
 
 1. Raw means raw: dates stay text. dbt changes the types later.
-2. The load stops when the warehouse shows no credit limit, is larger than X-Small or does not suspend within 60 seconds. The check cannot see what the limit does when it is reached.
+2. The load stops when it cannot read the credit limit `PR_TRIAGE_RM`, when that limit is above 100 credits or when it does not stop the warehouse. It also stops when the warehouse is larger than X-Small or does not suspend within 60 seconds. The role needs the `MONITOR` privilege on the credit limit.
 3. Each table loads into a new table first. It replaces the live table only when the row count equals the file.
 4. A second run gives the same result.
 5. The job runs only from `main`, with a short-lived login token.

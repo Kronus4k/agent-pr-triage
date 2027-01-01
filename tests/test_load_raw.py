@@ -2,9 +2,10 @@ import duckdb
 import pytest
 
 from pr_triage.load_raw import TABLES, export, load, load_statements
-from pr_triage.warehouse import guard_problems, pick_warehouse
+from pr_triage.warehouse import guard_problems, pick
 
-GOOD = {"size": "X-Small", "auto_suspend": 60, "resource_monitor": "LIMIT"}
+GOOD = {"size": "X-Small", "auto_suspend": 60}
+LIMIT = {"credit_quota": "50.00", "level": "WAREHOUSE", "suspend_at": "100%", "suspend_immediately_at": None}
 
 
 class FakeCursor:
@@ -22,18 +23,29 @@ class FakeCursor:
 
 
 def test_a_safe_warehouse_passes():
-    assert guard_problems(GOOD) == []
+    assert guard_problems(GOOD, LIMIT) == []
 
 
 @pytest.mark.parametrize("change", [
-    {"resource_monitor": None}, {"resource_monitor": "null"}, {"size": "Large"}, {"auto_suspend": 600},
+    {"size": "Large"}, {"auto_suspend": 600},
     {"auto_suspend": None}, {"auto_suspend": 0}])
 def test_an_unsafe_warehouse_stops_the_load(change):
-    assert len(guard_problems(GOOD | change)) == 1
+    assert len(guard_problems(GOOD | change, LIMIT)) == 1
+
+
+@pytest.mark.parametrize("change", [
+    {"credit_quota": None}, {"credit_quota": "200.00"}, {"level": None}, {"level": "ACCOUNT"},
+    {"suspend_at": None}, {"suspend_at": "150%"}])
+def test_an_unsafe_credit_limit_stops_the_load(change):
+    assert len(guard_problems(GOOD, LIMIT | change)) == 1
+
+
+def test_a_hidden_credit_limit_stops_the_load():
+    assert guard_problems(GOOD, {}) == ["no credit limit is visible"]
 
 
 def test_a_missing_warehouse_stops_the_load():
-    assert guard_problems({})
+    assert guard_problems({}, LIMIT)
 
 
 def test_later_values_are_not_loaded():
@@ -75,5 +87,5 @@ def test_export_keeps_rows_without_a_repository(tmp_path):
 
 def test_only_the_exact_warehouse_name_counts():
     rows = [("PRXTRIAGE_WH", "Large"), ("PR_TRIAGE_WH", "X-Small")]
-    assert pick_warehouse(["name", "size"], rows)["size"] == "X-Small"
-    assert pick_warehouse(["name", "size"], rows[:1]) == {}
+    assert pick(["name", "size"], rows, "PR_TRIAGE_WH")["size"] == "X-Small"
+    assert pick(["name", "size"], rows[:1], "PR_TRIAGE_WH") == {}
