@@ -41,6 +41,6 @@ Time split, metric and ranges stay as in [spec 3](3-first-model.md).
 
 ## 4. Decision rule
 
-A step stays only when its main metric on the final test is higher than the step it builds on (B against A, C against B, D against B), and the 95% range of the difference is above zero. The best model replaces the simple rule only when it passes the same check against the simple rule.
+A step stays only when its main metric on the final test is higher than the step it builds on (B against A, C against B, D against B). The 95% range of the difference must also be above zero. The best model replaces the simple rule only when it passes the same check against the simple rule.
 
 January 2026 was already used once for the first model. This is its second and last use for version 1. Later claims need newer PRs.

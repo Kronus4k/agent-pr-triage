@@ -37,7 +37,7 @@ PERIODS = {
 
 
 def first_event(pr: dict, kinds: set[str]) -> tuple[bool, dict | None]:
-    """Return if the answer is certain, and the first event of these kinds. GitHub lists the oldest event first."""
+    """Return if the answer is certain. Also return the first event of these kinds. GitHub lists the oldest event first."""
     events = pr["events"]
     for event in events["nodes"]:
         if not event:  # an empty entry can hide the event that we look for
