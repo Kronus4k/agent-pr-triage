@@ -1,4 +1,4 @@
-from pr_triage.opening_state import opening_lines, opening_text, opening_title
+from pr_triage.opening_state import opening_lines, opening_text, opening_title, same_text
 
 OPENED = "2025-10-01T10:00:00Z"
 
@@ -42,3 +42,8 @@ def test_unknown_first_commits_give_nothing():
     assert opening_lines(pr(commits=later)) is None
     assert opening_lines(pr(commits=too_many)) is None
     assert opening_lines(pr(pushes={"filteredCount": 1})) is None
+
+
+def test_a_patch_is_not_the_full_text():
+    assert same_text("a\r\nb ", "a\nb")
+    assert not same_text("-a\n+b", "b")

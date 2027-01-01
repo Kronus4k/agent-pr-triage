@@ -11,6 +11,7 @@ BATCH = 10
 # In a timeline, totalCount counts all events. filteredCount counts only the asked type.
 FIELDS = """createdAt title body
  userContentEdits(last: 1) { totalCount nodes { editedAt diff } }
+ newest: userContentEdits(first: 1) { nodes { diff } }
  renames: timelineItems(itemTypes: [RENAMED_TITLE_EVENT], first: 1) {
    filteredCount nodes { ... on RenamedTitleEvent { createdAt previousTitle } } }
  pushes: timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT], first: 1) { filteredCount }
@@ -48,6 +49,11 @@ def opening_lines(pr: dict) -> int | None:
     return sum(c["additions"] + c["deletions"] for c in early) if early else None
 
 
+def same_text(stored: str | None, current: str | None) -> bool:
+    """True when the edit history stores the full text. Line endings and outer spaces do not count."""
+    return " ".join((stored or "").split()) == " ".join((current or "").split())
+
+
 def main() -> None:
     con = connect("pull_request")
     rows = con.execute(f"""SELECT agent, split_part(repo_url, '/repos/', 2), number,
@@ -57,6 +63,7 @@ def main() -> None:
     con.execute("""CREATE TABLE answers(agent VARCHAR, not_merged BOOL, title BOOL, body BOOL, lines BOOL)""")
     problems: Counter = Counter()
     cost = 0
+    full_text: Counter = Counter()
     for start in range(0, len(rows), BATCH):
         batch = rows[start:start + BATCH]
         parts = ["rateLimit { cost remaining }"]
@@ -73,10 +80,14 @@ def main() -> None:
             if not pr:
                 problems["pull requests without an answer"] += 1
                 continue
+            newest = (pr["newest"] or {"nodes": []})["nodes"]
+            if newest:
+                full_text[same_text(newest[0]["diff"], pr["body"])] += 1
             con.execute("INSERT INTO answers VALUES (?,?,?,?,?)", [
                 agent, not_merged, opening_title(pr) is not None, opening_text(pr) is not None,
                 opening_lines(pr) is not None])
     print("asked", len(rows), dict(problems), "API cost", cost)
+    print("edited PRs where the newest stored version equals the current text:", dict(full_text))
     for part in ("title", "body", "lines"):
         print(f"\n{part}: share with a known first version")
         con.sql(f"""SELECT agent, count(*) n, round(avg({part}::INT), 3) known,
