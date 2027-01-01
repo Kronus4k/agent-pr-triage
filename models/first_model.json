@@ -1,0 +1,5 @@
+{
+ "Simple rule": {"arguments": [], "limit": 0.7060518042205552},
+ "Logistic regression": {"arguments": [100.0], "limit": 0.7698862756458507},
+ "LightGBM": {"arguments": [15, 400, 300], "limit": 0.7458840326976637}
+}

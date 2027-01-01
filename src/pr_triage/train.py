@@ -41,13 +41,13 @@ def split(frame: pd.DataFrame, dates: tuple[str, str, str]) -> tuple[pd.DataFram
     return frame[opened < learn_end], frame[(opened >= start) & (opened < end)]
 
 
-def best_limit(label: np.ndarray, score: np.ndarray) -> tuple[float, float]:
+def best_limit(label: np.ndarray, score: np.ndarray, precision: float = MIN_PRECISION) -> tuple[float, float]:
     """Return the warning limit with the highest recall at the wanted precision. Also return that recall."""
     order = np.argsort(-score, kind="stable")
     score, label = score[order], label[order]
     hits = np.cumsum(label)
     last_of_tie = np.append(score[1:] != score[:-1], True)  # equal scores get a warning together
-    good = last_of_tie & (hits / np.arange(1, len(label) + 1) >= MIN_PRECISION)
+    good = last_of_tie & (hits / np.arange(1, len(label) + 1) >= precision)
     if not good.any():
         return float("inf"), 0.0
     place = np.flatnonzero(good)[-1]
@@ -205,6 +205,12 @@ def load() -> pd.DataFrame:
     return frame
 
 
+def trade_off(label: np.ndarray, scores: dict[str, np.ndarray]) -> str:
+    """Recall for several precision levels, each with the best limit for these PRs."""
+    return table({name: {f"recall at {level:.0%} precision": best_limit(label, score, level)[1]
+                         for level in (0.5, 0.6, 0.7, 0.8, 0.9)} for name, score in scores.items()})
+
+
 def write(name: str, parts: list[str]) -> None:
     parts.append(f"Python {platform.python_version()}, LightGBM {lgb.__version__}, seed {SEED}")
     out = pathlib.Path("out")
@@ -218,11 +224,10 @@ def step_1(frame: pd.DataFrame) -> dict:
     settings = {name: {"arguments": list(best["arguments"]), "limit": best["limit"]} for name, best in chosen.items()}
     learn, check = split(frame, CHOOSE)
     label = check[LABEL].to_numpy(int)
-    rows = {}
-    for name, best in chosen.items():
-        model = best["kind"](*best["arguments"]).fit(learn, learn[LABEL].to_numpy(int))
-        rows[name] = measure(label, model.score(check), best["limit"])
-    write("choose.md", ["# Step 1: choose on October 2025", f"Learn from {len(learn):,} PRs.", table(rows),
+    scores = {name: best["kind"](*best["arguments"]).fit(learn, learn[LABEL].to_numpy(int)).score(check)
+              for name, best in chosen.items()}
+    rows = {name: measure(label, score, chosen[name]["limit"]) for name, score in scores.items()}
+    write("choose.md", ["# Step 1: choose on October 2025", f"Learn from {len(learn):,} PRs.", table(rows), trade_off(label, scores),
                         "These numbers are too good, because the settings were chosen on the same PRs.",
                         "```json\n" + json.dumps(settings, indent=1) + "\n```"])
     return settings
@@ -242,11 +247,14 @@ def step_2(frame: pd.DataFrame, settings: dict) -> None:
         scores[name], limits[name] = models[name].score(test), setting["limit"]
 
     largest = test["repo_id"].value_counts()
-    parts = ["# First model: final test", f"Learn from {len(learn):,} PRs. Test on {len(test):,} PRs from January 2026 "
+    parts = ["# First model: final test", (
+             f"Learn from {len(learn):,} PRs. Test on {len(test):,} PRs from January 2026 "
              f"in {len(largest):,} repositories. The largest repository has {largest.iloc[0]:,} PRs, "
-             f"the 10 largest have {largest.iloc[:10].sum():,}."]
+             f"the 10 largest have {largest.iloc[:10].sum():,}.")]
     results = {n: measure(label, scores[n], limits[n]) for n in scores}
     parts.append("## All models\n\n" + table({"Warn always": measure(label, np.ones(len(label)), 0.5)} | results))
+
+    parts.append("## What other precision levels give\n\n" + trade_off(label, scores))
 
     spread = ranges(label, test["repo_id"].to_numpy(), scores, limits)
     lines = ["| model | precision | recall | recall at 80% precision |", "|" + " --- |" * 4]

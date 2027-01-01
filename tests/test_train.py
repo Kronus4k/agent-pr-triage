@@ -118,3 +118,12 @@ def test_both_steps_run(tmp_path, monkeypatch, capsys):
     report = (tmp_path / "out" / "first_model.md").read_text()
     assert "Decision rule" in report
     assert "nan" not in report
+
+
+def test_a_lower_precision_never_gives_less_recall():
+    rng = np.random.default_rng(5)
+    label = (rng.random(2000) < 0.3).astype(int)
+    score = label * 0.4 + rng.random(2000)
+    recalls = [train.best_limit(label, score, level)[1] for level in (0.5, 0.6, 0.7, 0.8, 0.9)]
+    assert recalls == sorted(recalls, reverse=True)
+    assert recalls[0] > recalls[-1]
