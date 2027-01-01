@@ -11,3 +11,4 @@ logs/
 !sample/**/*.parquet
 CLAUDE.md
 .env
+dbt/.user.yml

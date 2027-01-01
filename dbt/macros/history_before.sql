@@ -1,7 +1,7 @@
 {#
   Count what happened to earlier PRs of the same repository, author or agent before each PR opened.
 
-  Each PR becomes a few dated events: it opens, it ends, and it leaves the "last 30 days" window.
+  Each PR becomes a few dated events: it opens, it ends. Later it leaves the "last 30 days" window.
   Each PR we want to score also asks one question at its opening time. A running sum over the events
   answers all questions in one pass.
 
