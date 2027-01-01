@@ -56,6 +56,9 @@ def is_loaded(cursor, table: str, expected: int) -> bool:
     """True when the live table has all rows of this source already. Then a new load would only cost credits."""
     if not cursor.execute(f"SHOW TABLES LIKE '{table}' IN SCHEMA RAW").fetchall():
         return False
+    columns = {row[0] for row in cursor.execute(f"DESCRIBE TABLE RAW.{table.upper()}").fetchall()}
+    if columns != {column.upper() for column in TABLES[table]} | {"SOURCE_REVISION", "LOADED_AT"}:
+        return False
     return tuple(cursor.execute(f"SELECT COUNT(*), MIN(SOURCE_REVISION), MAX(SOURCE_REVISION) FROM RAW.{table.upper()}")
                  .fetchone()) == (expected, SOURCE, SOURCE)
 

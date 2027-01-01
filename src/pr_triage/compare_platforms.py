@@ -8,7 +8,8 @@ from pr_triage.warehouse import check_guard, connect
 
 RAW = ["pull_request", "all_pull_request", "repository", "all_user", "opening_text"]
 TABLES = ["pr_features", "pr_text_features"]
-NUMBERS = ("INT", "DOUBLE", "FLOAT", "DECIMAL", "BIGINT", "HUGEINT")
+WHOLE = ("INT", "DECIMAL")
+TOLERANCE = 2e-6  # averages can differ in the last digits. One second in days is 1.2e-5
 
 
 def differences(con: duckdb.DuckDBPyConnection, here: str, there: str) -> dict[str, int]:
@@ -19,9 +20,10 @@ def differences(con: duckdb.DuckDBPyConnection, here: str, there: str) -> dict[s
         raise SystemExit(f"Stop: the columns differ: {sorted(set(types) ^ other)}")
     parts = ["count(*) FILTER (a.pr_id IS NULL OR b.pr_id IS NULL)"]
     for name, kind in types.items():
-        if any(word in kind for word in NUMBERS):
-            # Averages can differ in the last digits.
-            far = f"abs(a.{name}::DOUBLE - b.{name}::DOUBLE) > 1e-6 * greatest(1, abs(a.{name}::DOUBLE))"
+        if any(word in kind for word in WHOLE):
+            rule = f"a.{name}::DECIMAL(38, 6) IS DISTINCT FROM b.{name}::DECIMAL(38, 6)"
+        elif kind in ("DOUBLE", "FLOAT"):
+            far = f"abs(a.{name} - b.{name}::DOUBLE) > {TOLERANCE}"
             rule = f"(a.{name} IS NULL) <> (b.{name} IS NULL) OR coalesce({far}, false)"
         else:
             rule = f"a.{name} IS DISTINCT FROM b.{name}"

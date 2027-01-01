@@ -23,6 +23,14 @@ def export(source: pathlib.Path, target: pathlib.Path) -> int:
     return rows
 
 
+def check_not_fewer(cursor, rows: int) -> None:
+    """A new collection that is not complete yet must not replace the full copy."""
+    if cursor.execute("SHOW TABLES LIKE 'opening_text' IN SCHEMA RAW").fetchall():
+        there = cursor.execute("SELECT COUNT(*) FROM RAW.OPENING_TEXT").fetchone()[0]
+        if there > rows:
+            raise SystemExit(f"Stop: Snowflake has {there:,} texts and the cache has only {rows:,}.")
+
+
 def main() -> None:
     con = connect()
     check_guard(con)
@@ -30,6 +38,7 @@ def main() -> None:
     cursor.execute("USE SCHEMA RAW")
     with tempfile.TemporaryDirectory() as temp:
         rows = export(FOLDER, pathlib.Path(temp) / "opening_text")
+        check_not_fewer(cursor, rows)
         load(cursor, "opening_text", pathlib.Path(temp), rows, fields=FIELDS, source="GitHub API, opening state")
 
 

@@ -39,7 +39,7 @@ events as (
     union all
     select {{ group }}, null, ended_at, 2, 0, is_merged, 1 - is_merged, 0, is_merged, 1 - is_merged,
         -- An exact decimal, so the sum does not depend on the order of the rows.
-        cast(case when is_merged = 1 then ln(1 + {{ dbt.datediff('opened_at', 'ended_at', 'second') }} / 3600.0) end
+        cast(case when is_merged = 1 then ln(1 + {{ dbt.datediff('opened_at', 'ended_at', 'second') }} / cast(3600 as double precision)) end
             as decimal(18, 6))
     from prs where ended_at is not null
     union all

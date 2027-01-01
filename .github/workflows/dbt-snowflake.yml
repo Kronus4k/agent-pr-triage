@@ -5,8 +5,11 @@ on:
     branches: [main]
     paths:
       - dbt/**
+      - src/pr_triage/build_local.py
+      - src/pr_triage/load_raw.py
       - src/pr_triage/load_texts.py
       - src/pr_triage/compare_platforms.py
+      - src/pr_triage/warehouse.py
       - .github/workflows/dbt-snowflake.yml
   workflow_dispatch:
 permissions:
@@ -52,11 +55,15 @@ jobs:
         run: uv run --no-sync python -m pr_triage.load_raw --check
       - name: Save the opening texts
         run: uv run --no-sync python -m pr_triage.load_texts
+      # The action keeps an old token. Without this line it would not ask for a new one.
+      - run: echo "SNOWFLAKE_TOKEN=" >> "$GITHUB_ENV"
       - uses: snowflakedb/snowflake-actions@39282d1b227a23e62b8bf4884d424eee3f64b123 # v3
         with:
           use-oidc: true
       - name: Build and test the features on Snowflake
         run: uv run --no-sync dbt build --target snowflake --project-dir dbt --profiles-dir dbt
+      # The action keeps an old token. Without this line it would not ask for a new one.
+      - run: echo "SNOWFLAKE_TOKEN=" >> "$GITHUB_ENV"
       - uses: snowflakedb/snowflake-actions@39282d1b227a23e62b8bf4884d424eee3f64b123 # v3
         with:
           use-oidc: true

@@ -94,20 +94,27 @@ def test_only_the_exact_warehouse_name_counts():
 
 
 class OneTable:
-    def __init__(self, row):
-        self.row = row
+    def __init__(self, row, columns):
+        self.row, self.columns, self.statement = row, columns, ""
 
     def execute(self, statement):
+        self.statement = statement
         return self
 
     def fetchall(self):
+        if self.statement.startswith("DESCRIBE"):
+            return [(column,) for column in self.columns]
         return [self.row] if self.row else []
 
     def fetchone(self):
         return self.row
 
 
-@pytest.mark.parametrize("row, answer", [
-    (None, False), ((10, SOURCE, SOURCE), True), ((9, SOURCE, SOURCE), False), ((10, "old", SOURCE), False)])
-def test_a_complete_table_is_not_loaded_again(row, answer):
-    assert is_loaded(OneTable(row), "pull_request", 10) is answer
+COLUMNS = [column.upper() for column in TABLES["pull_request"]] + ["SOURCE_REVISION", "LOADED_AT"]
+
+
+@pytest.mark.parametrize("row, columns, answer", [
+    (None, COLUMNS, False), ((10, SOURCE, SOURCE), COLUMNS, True), ((9, SOURCE, SOURCE), COLUMNS, False),
+    ((10, "old", SOURCE), COLUMNS, False), ((10, SOURCE, SOURCE), COLUMNS[1:], False)])
+def test_a_complete_table_is_not_loaded_again(row, columns, answer):
+    assert is_loaded(OneTable(row, columns), "pull_request", 10) is answer
