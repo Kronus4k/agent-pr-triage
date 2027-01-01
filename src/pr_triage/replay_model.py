@@ -241,7 +241,7 @@ def gap_cost(periods: dict, full: pd.DataFrame) -> str:
     label, rows = check[LABEL].to_numpy(int), {}
     whole = check.drop(columns=AUTHOR).merge(full, on="pr_id", how="left", validate="1:1")
     for kind in "ABC":
-        model = Model(kind, True, 16 if kind == "C" else 0, 15, 400, 300).fit(learn, learn[LABEL].to_numpy(int))
+        model = Model(kind, True, SIZES[0], 15, 400, 300).fit(learn, learn[LABEL].to_numpy(int))
         rows[kind] = {name: best_limit(label, model.score(data), GOAL)[1]
                       for name, data in (("full history", whole), ("with the gap", check))}
     changed = (whole[AUTHOR].fillna(-1).to_numpy() != check[AUTHOR].fillna(-1).to_numpy()).any(axis=1).mean()
