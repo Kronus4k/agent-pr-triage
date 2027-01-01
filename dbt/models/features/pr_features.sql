@@ -9,7 +9,7 @@ select
     p.agent,
     p.pr_number,
     extract(hour from p.opened_at) as opened_hour_utc,
-    mod({{ dbt.datediff("cast('2024-01-01' as timestamp)", 'p.opened_at', 'day') }}, 7) as opened_weekday,
+    mod({{ dbt.datediff("cast('2018-01-01' as timestamp)", 'p.opened_at', 'day') }}, 7) as opened_weekday,
     case when p.author_is_bot then 1 else 0 end as author_is_bot,
     case when p.author_is_owner then 1 else 0 end as author_is_owner,
     case when not p.author_is_bot and u.account_created_at <= p.opened_at

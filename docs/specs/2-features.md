@@ -33,6 +33,9 @@ Each feature has the field `known_at_opening` in [pr_features.yml](../../dbt/mod
 1. A test changes everything that happens after one moment: it removes PRs and flips endings. All features of the PRs that opened before that moment must stay the same.
 2. A dbt test counts the repository history again with a slow and simple join for 300 PRs.
 3. The label is empty when its window ends after the cutoff.
-4. The same models run on DuckDB and on Snowflake.
+4. A second test counts every history feature again in plain Python, for all four groups.
+5. The models are written for DuckDB and Snowflake. They run on DuckDB with the full dataset. The Snowflake run is planned.
 
 **Left out:** title, text, size, files, stars, forks and followers. See [the data check](../data_check.md).
+
+**Known limit:** the dataset stores only the last ending of a PR. A PR that closed, reopened and then merged looks open until the merge. This is a small trace of the future in the "still open" counts.

@@ -1,4 +1,5 @@
 """Build the dbt models on invented PRs and check that no feature can see the future."""
+import math
 import os
 import pathlib
 import random
@@ -119,3 +120,57 @@ def test_every_feature_has_a_reason():
 
     assert len(FEATURES) == 28
     assert all(len(reason) > 20 for reason in feature_reasons().values())
+
+
+GROUPS = {"repo": lambda r: r[9], "author": lambda r: r[3], "author_repo": lambda r: (r[3], r[9]),
+          "agent_repo": lambda r: (r[2], r[9])}
+
+
+def count_again(rows, row, group):
+    """The same history in plain Python. Looks at every other PR, strictly before the opening second."""
+    now, month = row[6], row[6] - timedelta(days=30)
+    earlier = [r for r in rows if GROUPS[group](r) == GROUPS[group](row) and r[6] < now]
+    # An ending before the opening counts from the opening.
+    ended = [(max(r[7], r[6]), r) for r in earlier if r[7] and max(r[7], r[6]) < now]
+    recent = [r for end, r in ended if end >= month]
+    merged = [(end, r) for end, r in ended if r[8]]
+
+    def share(items):
+        return sum(r[8] is not None for r in items) / len(items) if items else None
+
+    def days(moment):
+        return (now - moment).total_seconds() / 86400
+
+    hours = [math.log(1 + (end - r[6]).total_seconds() / 3600) for end, r in merged]
+    return {
+        "opened": len(earlier), "still_open": len(earlier) - len(ended), "merged_share": share([r for _, r in ended]),
+        "opened_30d": sum(r[6] >= month for r in earlier), "merged_share_30d": share(recent),
+        "log_hours_to_merge": sum(hours) / len(hours) if hours else None,
+        "days_since_first": days(min(r[6] for r in earlier)) if earlier else None,
+        "days_since_last": days(max(r[6] for r in earlier)) if earlier else None,
+    }
+
+
+def test_every_history_feature_equals_a_plain_count(built):
+    rows = invent_prs()
+    checked = set()
+    shared_seconds = 0
+    for row in rows:
+        if row[0] not in built:
+            continue
+        values = dict(zip(FEATURES, built[row[0]][2:], strict=True))
+        shared_seconds += sum(r[6] == row[6] and r[9] == row[9] for r in rows) > 1
+        for group in GROUPS:
+            is_bot = AGENTS[row[2]] is not None
+            expected = count_again(rows, row, group)
+            for name, value in expected.items():
+                feature = f"{group}_{name}"
+                if feature not in values:
+                    continue
+                if is_bot and group.startswith("author"):
+                    value = None  # a bot account says nothing about the person
+                checked.add(feature)
+                assert values[feature] == pytest.approx(value, abs=1e-5), (row[0], feature)
+    assert checked == {f for f in FEATURES if f.startswith(("repo_", "author_repo_", "agent_repo_", "author_"))
+                       } - {"repo_language", "repo_is_fork", "author_is_bot", "author_is_owner", "author_account_days"}
+    assert shared_seconds > 30  # several PRs of one repository open in the same second

@@ -29,8 +29,9 @@ models:
       - name: repo_language
         config: {meta: {known_at_opening: "Read at the collection date. The main language of a repository rarely changes, so the risk is small."}}
       - name: repo_is_fork
-        config: {meta: {known_at_opening: "Set when the repository is created."}}
+        config: {meta: {known_at_opening: "Read at the collection date. It rarely changes, so the risk is small."}}
       - name: repo_opened
+        data_tests: [not_null]
         config: {meta: {known_at_opening: "Counts agent PRs that opened before this one."}}
       - name: repo_still_open
         config: {meta: {known_at_opening: "Earlier agent PRs without an ending before this opening."}}
@@ -65,6 +66,7 @@ models:
       - name: author_repo_days_since_last
         config: {meta: {known_at_opening: "Time since the last PR of this author here, which opened earlier."}}
       - name: agent_repo_opened
+        data_tests: [not_null]
         config: {meta: {known_at_opening: "Counts PRs of this agent in this repository that opened before this one."}}
       - name: agent_repo_merged_share
         config: {meta: {known_at_opening: "Uses only endings before this opening."}}

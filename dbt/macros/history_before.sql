@@ -14,6 +14,8 @@
 #}
 {% macro history_before(keys, prefix, where='true') %}
 {% set group = keys | join(', ') %}
+{# Written out each time, because Snowflake does not document a named window. #}
+{% set so_far = 'partition by ' ~ group ~ ' order by happened_at, step rows between unbounded preceding and current row' %}
 with wanted as (
     select distinct {{ group }} from {{ ref('stg_pull_requests') }}
     where is_in_scope and {{ where }}{% for key in keys %} and {{ key }} is not null{% endfor %}
@@ -48,26 +50,28 @@ events as (
 running as (
     select pr_id, step, happened_at,
         {% for measure in ['opened', 'merged', 'rejected', 'opened_30d', 'merged_30d', 'rejected_30d', 'log_hours'] -%}
-        sum({{ measure }}) over w as {{ measure }},
+        sum({{ measure }}) over ({{ so_far }}) as total_{{ measure }},
         {% endfor -%}
-        min(case when opened = 1 then happened_at end) over w as first_opened_at,
-        max(case when opened = 1 then happened_at end) over w as last_opened_at
+        min(case when opened = 1 then happened_at end) over ({{ so_far }}) as first_opened_at,
+        max(case when opened = 1 then happened_at end) over ({{ so_far }}) as last_opened_at
     from events
-    window w as (partition by {{ group }} order by happened_at, step rows between unbounded preceding and current row)
 )
 
 select
     pr_id,
-    opened as {{ prefix }}_opened,
-    merged as {{ prefix }}_merged,
-    rejected as {{ prefix }}_rejected,
-    opened - merged - rejected as {{ prefix }}_still_open,
-    merged * 1.0 / nullif(merged + rejected, 0) as {{ prefix }}_merged_share,
-    opened_30d as {{ prefix }}_opened_30d,
-    merged_30d * 1.0 / nullif(merged_30d + rejected_30d, 0) as {{ prefix }}_merged_share_30d,
-    cast(log_hours as double precision) / nullif(merged, 0) as {{ prefix }}_log_hours_to_merge,
-    {{ dbt.datediff('first_opened_at', 'happened_at', 'second') }} / 86400.0 as {{ prefix }}_days_since_first,
-    {{ dbt.datediff('last_opened_at', 'happened_at', 'second') }} / 86400.0 as {{ prefix }}_days_since_last
+    total_opened as {{ prefix }}_opened,
+    total_merged as {{ prefix }}_merged,
+    total_rejected as {{ prefix }}_rejected,
+    total_opened - total_merged - total_rejected as {{ prefix }}_still_open,
+    cast(total_merged as double precision) / nullif(total_merged + total_rejected, 0) as {{ prefix }}_merged_share,
+    total_opened_30d as {{ prefix }}_opened_30d,
+    cast(total_merged_30d as double precision) / nullif(total_merged_30d + total_rejected_30d, 0)
+        as {{ prefix }}_merged_share_30d,
+    cast(total_log_hours as double precision) / nullif(total_merged, 0) as {{ prefix }}_log_hours_to_merge,
+    {{ dbt.datediff('first_opened_at', 'happened_at', 'second') }} / cast(86400 as double precision)
+        as {{ prefix }}_days_since_first,
+    {{ dbt.datediff('last_opened_at', 'happened_at', 'second') }} / cast(86400 as double precision)
+        as {{ prefix }}_days_since_last
 from running
 where step = 0
 {% endmacro %}

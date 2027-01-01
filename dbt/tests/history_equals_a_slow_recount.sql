@@ -19,7 +19,7 @@ recount as (
 select f.pr_id
 from picked as f
 inner join recount as r on f.pr_id = r.pr_id
-where f.repo_opened <> r.opened
-   or f.repo_still_open <> r.opened - r.ended
-   or f.repo_opened_30d <> r.opened_30d
+where f.repo_opened is distinct from r.opened
+   or f.repo_still_open is distinct from r.opened - r.ended
+   or f.repo_opened_30d is distinct from r.opened_30d
    or abs(coalesce(f.repo_merged_share, -1) - coalesce(r.merged * 1.0 / nullif(r.ended, 0), -1)) > 0.000001
