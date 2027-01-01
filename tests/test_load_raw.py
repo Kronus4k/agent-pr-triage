@@ -1,11 +1,11 @@
 import duckdb
 import pytest
 
-from pr_triage.load_raw import TABLES, export, load, load_statements
+from pr_triage.load_raw import SOURCE, TABLES, export, is_loaded, load, load_statements
 from pr_triage.warehouse import guard_problems, pick
 
-GOOD = {"size": "X-Small", "auto_suspend": 60}
-LIMIT = {"credit_quota": "50.00", "level": "WAREHOUSE", "suspend_at": "100%", "suspend_immediately_at": None}
+GOOD = {"size": "X-Small", "auto_suspend": 60, "resource_monitor": "PR_TRIAGE_RM"}
+LIMIT = {"credit_quota": "50.00", "frequency": "MONTHLY", "level": "WAREHOUSE", "suspend_at": "100%", "suspend_immediately_at": None}
 
 
 class FakeCursor:
@@ -27,7 +27,8 @@ def test_a_safe_warehouse_passes():
 
 
 @pytest.mark.parametrize("change", [
-    {"size": "Large"}, {"auto_suspend": 600},
+    {"size": "Large"}, {"auto_suspend": 600}, {"max_cluster_count": 2},
+    {"resource_monitor": None}, {"resource_monitor": "null"}, {"resource_monitor": "OTHER_RM"},
     {"auto_suspend": None}, {"auto_suspend": 0}])
 def test_an_unsafe_warehouse_stops_the_load(change):
     assert len(guard_problems(GOOD | change, LIMIT)) == 1
@@ -35,7 +36,8 @@ def test_an_unsafe_warehouse_stops_the_load(change):
 
 @pytest.mark.parametrize("change", [
     {"credit_quota": None}, {"credit_quota": "200.00"}, {"level": None}, {"level": "ACCOUNT"},
-    {"suspend_at": None}, {"suspend_at": "150%"}])
+    {"suspend_at": None}, {"suspend_at": "150%"}, {"credit_quota": "null"}, {"suspend_at": "null"},
+    {"frequency": "DAILY"}, {"frequency": None}])
 def test_an_unsafe_credit_limit_stops_the_load(change):
     assert len(guard_problems(GOOD, LIMIT | change)) == 1
 
@@ -89,3 +91,23 @@ def test_only_the_exact_warehouse_name_counts():
     rows = [("PRXTRIAGE_WH", "Large"), ("PR_TRIAGE_WH", "X-Small")]
     assert pick(["name", "size"], rows, "PR_TRIAGE_WH")["size"] == "X-Small"
     assert pick(["name", "size"], rows[:1], "PR_TRIAGE_WH") == {}
+
+
+class OneTable:
+    def __init__(self, row):
+        self.row = row
+
+    def execute(self, statement):
+        return self
+
+    def fetchall(self):
+        return [self.row] if self.row else []
+
+    def fetchone(self):
+        return self.row
+
+
+@pytest.mark.parametrize("row, answer", [
+    (None, False), ((10, SOURCE, SOURCE), True), ((9, SOURCE, SOURCE), False), ((10, "old", SOURCE), False)])
+def test_a_complete_table_is_not_loaded_again(row, answer):
+    assert is_loaded(OneTable(row), "pull_request", 10) is answer

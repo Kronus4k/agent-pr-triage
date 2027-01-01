@@ -14,6 +14,7 @@ PR_COLUMNS = {
     "state": "VARCHAR", "created_at": "VARCHAR", "closed_at": "VARCHAR", "merged_at": "VARCHAR",
     "repo_id": "NUMBER(38,0)", "repo_url": "VARCHAR",
 }
+SOURCE = f"{RELEASE}@{REVISION}"
 TABLES: dict[str, dict[str, str]] = {
     "pull_request": PR_COLUMNS,
     "all_pull_request": PR_COLUMNS,
@@ -37,23 +38,32 @@ def export(con: duckdb.DuckDBPyConnection, table: str, folder: pathlib.Path) -> 
     return con.execute(f"SELECT count(*) FROM '{target}/*.parquet'").fetchone()[0]
 
 
-def load_statements(table: str, folder: pathlib.Path) -> list[str]:
-    name, new = table.upper(), f"{table.upper()}__NEW"
-    columns = ", ".join(f'"{column.upper()}" {kind}' for column, kind in TABLES[table].items())
-    values = ", ".join(f'$1:"{column}"::{kind}' for column, kind in TABLES[table].items())
+def load_statements(table: str, folder: pathlib.Path, fields: dict[str, str] | None = None,
+                    source: str = SOURCE) -> list[str]:
+    name, new, fields = table.upper(), f"{table.upper()}__NEW", fields or TABLES[table]
+    columns = ", ".join(f'"{column.upper()}" {kind}' for column, kind in fields.items())
+    values = ", ".join(f'$1:"{column}"::{kind}' for column, kind in fields.items())
     return [
         f"CREATE OR REPLACE TEMPORARY STAGE LOAD_{name} FILE_FORMAT = (TYPE = PARQUET USE_LOGICAL_TYPE = TRUE)",
         f"PUT 'file://{folder / table}/*.parquet' @LOAD_{name} AUTO_COMPRESS = FALSE OVERWRITE = TRUE",
         f"CREATE OR REPLACE TABLE {new} ({columns}, \"SOURCE_REVISION\" VARCHAR, \"LOADED_AT\" TIMESTAMP_NTZ)",
-        (f"COPY INTO {new} FROM (SELECT {values}, '{RELEASE}@{REVISION}', SYSDATE() FROM @LOAD_{name})"
+        (f"COPY INTO {new} FROM (SELECT {values}, '{source}', SYSDATE() FROM @LOAD_{name})"
         " ON_ERROR = ABORT_STATEMENT"),
     ]
 
 
-def load(cursor, table: str, folder: pathlib.Path, expected: int) -> None:
+def is_loaded(cursor, table: str, expected: int) -> bool:
+    """True when the live table has all rows of this source already. Then a new load would only cost credits."""
+    if not cursor.execute(f"SHOW TABLES LIKE '{table}' IN SCHEMA RAW").fetchall():
+        return False
+    return tuple(cursor.execute(f"SELECT COUNT(*), MIN(SOURCE_REVISION), MAX(SOURCE_REVISION) FROM RAW.{table.upper()}")
+                 .fetchone()) == (expected, SOURCE, SOURCE)
+
+
+def load(cursor, table: str, folder: pathlib.Path, expected: int, **options) -> None:
     name = table.upper()
     try:
-        for statement in load_statements(table, folder):
+        for statement in load_statements(table, folder, **options):
             cursor.execute(statement)
         rows = cursor.execute(f"SELECT COUNT(*) FROM {name}__NEW").fetchone()[0]
         if rows != expected:
@@ -78,6 +88,9 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as temp:
         for table in TABLES:
             expected = export(files, table, pathlib.Path(temp))
+            if is_loaded(cursor, table, expected):
+                print(f"{table.upper()}: {expected:,} rows are there already")
+                continue
             load(cursor, table, pathlib.Path(temp), expected)
 
 

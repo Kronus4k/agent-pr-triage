@@ -20,4 +20,6 @@ pr_triage:
       database: PR_TRIAGE_DB
       schema: MAIN
       threads: 4
+      # The login token lives for a few minutes, so each thread keeps its connection.
+      reuse_connections: true
       query_tag: pr-triage

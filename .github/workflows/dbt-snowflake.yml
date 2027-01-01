@@ -1,0 +1,64 @@
+name: dbt-snowflake
+# Saves the opening texts in Snowflake, builds the features there and compares them with DuckDB. Runs only from main.
+on:
+  push:
+    branches: [main]
+    paths:
+      - dbt/**
+      - src/pr_triage/load_texts.py
+      - src/pr_triage/compare_platforms.py
+      - .github/workflows/dbt-snowflake.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: snowflake
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: snowflake
+    timeout-minutes: 90
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+      PR_TRIAGE_DUCKDB: ${{ github.workspace }}/data/pr_triage.duckdb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check the secret and hide it in every spelling
+        run: |
+          test -n "$SNOWFLAKE_ACCOUNT" || { echo "The secret SNOWFLAKE_ACCOUNT is missing."; exit 1; }
+          echo "::add-mask::${SNOWFLAKE_ACCOUNT,,}"
+          echo "::add-mask::${SNOWFLAKE_ACCOUNT^^}"
+          lower="${SNOWFLAKE_ACCOUNT,,}"; echo "::add-mask::${lower//_/-}"
+          upper="${SNOWFLAKE_ACCOUNT^^}"; echo "::add-mask::${upper//_/-}"
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9
+      - run: uv sync --locked --extra dbt --extra model
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: data/opening
+          key: opening-text-none
+          restore-keys: opening-text-
+          fail-on-cache-miss: true
+      - run: uv run --no-sync python -m pr_triage.build_local
+      - run: uv run --no-sync dbt build --project-dir dbt --profiles-dir dbt
+      # A login token lives for a few minutes, so each step with Snowflake starts with a new one.
+      - uses: snowflakedb/snowflake-actions@39282d1b227a23e62b8bf4884d424eee3f64b123 # v3
+        with:
+          use-oidc: true
+      - name: Check the credit limit
+        run: uv run --no-sync python -m pr_triage.load_raw --check
+      - name: Save the opening texts
+        run: uv run --no-sync python -m pr_triage.load_texts
+      - uses: snowflakedb/snowflake-actions@39282d1b227a23e62b8bf4884d424eee3f64b123 # v3
+        with:
+          use-oidc: true
+      - name: Build and test the features on Snowflake
+        run: uv run --no-sync dbt build --target snowflake --project-dir dbt --profiles-dir dbt
+      - uses: snowflakedb/snowflake-actions@39282d1b227a23e62b8bf4884d424eee3f64b123 # v3
+        with:
+          use-oidc: true
+      - name: Compare with DuckDB
+        run: uv run --no-sync python -m pr_triage.compare_platforms

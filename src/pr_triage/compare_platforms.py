@@ -1,0 +1,58 @@
+"""Compare the features of Snowflake with those of DuckDB, value by value. The log shows counts only."""
+import os
+
+import duckdb
+
+from pr_triage.settings import ROOT
+from pr_triage.warehouse import check_guard, connect
+
+RAW = ["pull_request", "all_pull_request", "repository", "all_user", "opening_text"]
+TABLES = ["pr_features", "pr_text_features"]
+NUMBERS = ("INT", "DOUBLE", "FLOAT", "DECIMAL", "BIGINT", "HUGEINT")
+
+
+def differences(con: duckdb.DuckDBPyConnection, here: str, there: str) -> dict[str, int]:
+    """Count the PRs with another value, for each column. Also count the PRs that only one side has."""
+    types = {name: kind for name, kind, *_ in con.execute(f"DESCRIBE {here}").fetchall()}
+    other = {name.lower() for name, *_ in con.execute(f"DESCRIBE {there}").fetchall()}
+    if set(types) != other:
+        raise SystemExit(f"Stop: the columns differ: {sorted(set(types) ^ other)}")
+    parts = ["count(*) FILTER (a.pr_id IS NULL OR b.pr_id IS NULL)"]
+    for name, kind in types.items():
+        if any(word in kind for word in NUMBERS):
+            # Averages can differ in the last digits.
+            far = f"abs(a.{name}::DOUBLE - b.{name}::DOUBLE) > 1e-6 * greatest(1, abs(a.{name}::DOUBLE))"
+            rule = f"(a.{name} IS NULL) <> (b.{name} IS NULL) OR coalesce({far}, false)"
+        else:
+            rule = f"a.{name} IS DISTINCT FROM b.{name}"
+        parts.append(f"count(*) FILTER (a.pr_id IS NOT NULL AND b.pr_id IS NOT NULL AND ({rule}))")
+    values = con.execute(f"SELECT {', '.join(parts)} FROM {here} a FULL JOIN {there} b ON a.pr_id = b.pr_id").fetchone()
+    return dict(zip(["rows on one side only", *types], values, strict=True))
+
+
+def main() -> None:
+    snow = connect()
+    check_guard(snow)
+    cursor = snow.cursor()
+    local = duckdb.connect(os.environ.get("PR_TRIAGE_DUCKDB", str(ROOT / "data" / "pr_triage.duckdb")), read_only=True)
+    con = duckdb.connect()
+    con.execute("SET TimeZone='UTC'")
+    wrong = 0
+    print("\n| table | rows in DuckDB | rows in Snowflake | columns | values that differ |\n| --- | --- | --- | --- | --- |")
+    for schema, name in [("raw", t) for t in RAW] + [("features", t) for t in TABLES]:
+        rows = local.execute(f"SELECT count(*) FROM {schema}.{name}").fetchone()[0]
+        there = cursor.execute(f"SELECT COUNT(*) FROM {schema}.{name}").fetchone()[0]
+        found: dict[str, int] = {}
+        if schema == "features":
+            con.register("here", local.execute(f"SELECT * FROM {schema}.{name}").to_arrow_table())
+            con.register("there", cursor.execute(f"SELECT * FROM {schema}.{name}").fetch_arrow_all())
+            found = differences(con, "here", "there")
+        wrong += sum(found.values()) + (rows != there)
+        print(f"| {schema}.{name} | {rows:,} | {there:,} | {len(found) - 1 if found else 'count only'} "
+              f"| { {k: v for k, v in found.items() if v} or 'none' } |")
+    if wrong:
+        raise SystemExit("Stop: Snowflake and DuckDB do not agree.")
+
+
+if __name__ == "__main__":
+    main()
