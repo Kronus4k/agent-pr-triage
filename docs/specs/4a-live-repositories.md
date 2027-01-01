@@ -1,6 +1,6 @@
 # Spec 4a: which repositories to follow live
 
-**Status: proposal. The project owner decides before any live scoring starts.**
+**Status: approved on January 1, 2027.** The list is used first for a replay test on PRs from September to December 2026.
 
 **Goal:** a fixed list of about 100 public repositories. New PRs from AI agents in these repositories get a score each day.
 

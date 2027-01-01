@@ -2,11 +2,12 @@
 
 AI agents open pull requests (PRs) faster than people can review them. This project scores each new PR from an AI agent when it opens, so reviewers know which ones to check first.
 
-**Status: in progress.** The data check is done. No model is published yet.
+**Status: in progress.** The data check and the first model tests are done. No model is ready for use yet.
 
 - Question: will this PR still be without a merge 60 days after it opened?
 - The score never closes, blocks or hides a PR.
 - [Data check](docs/data_check.md): which data is used and which fields would leak the answer.
+- [First model](docs/first_model.md) and [model upgrade](docs/model_upgrade.md): at 80% precision no model clearly beats a simple rule.
 
 ## Run the checks
 
