@@ -1,0 +1,43 @@
+name: raw-load
+# Loads the AIDev tables into Snowflake. Runs only from main, with a short-lived login token.
+on:
+  push:
+    branches: [main]
+    paths:
+      - src/pr_triage/load_raw.py
+      - src/pr_triage/warehouse.py
+      - src/pr_triage/settings.py
+      - .github/workflows/raw-load.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: snowflake
+jobs:
+  load:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: snowflake
+    timeout-minutes: 45
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check the secret and hide it in every spelling
+        run: |
+          test -n "$SNOWFLAKE_ACCOUNT" || { echo "The secret SNOWFLAKE_ACCOUNT is missing."; exit 1; }
+          echo "::add-mask::${SNOWFLAKE_ACCOUNT,,}"
+          echo "::add-mask::${SNOWFLAKE_ACCOUNT^^}"
+          lower="${SNOWFLAKE_ACCOUNT,,}"; echo "::add-mask::${lower//_/-}"
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9
+      - run: uv sync --locked --extra dbt
+      - uses: snowflakedb/snowflake-actions@39282d1b227a23e62b8bf4884d424eee3f64b123 # v3
+        with:
+          use-oidc: true
+      - name: Check the credit limit
+        run: uv run --no-sync python -m pr_triage.load_raw --check
+      - name: Load
+        run: uv run --no-sync python -m pr_triage.load_raw
