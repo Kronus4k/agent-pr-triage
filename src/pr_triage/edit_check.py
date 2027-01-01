@@ -6,6 +6,8 @@ import json
 import os
 import time
 import urllib.request
+from collections import Counter
+from datetime import datetime, timedelta
 
 from pr_triage.dataset import connect
 
@@ -29,37 +31,45 @@ def graphql(query: str) -> dict:
     return {}
 
 
+def changed_later(opened: str, moments: list[str]) -> bool:
+    """A change counts when it comes more than one minute after opening. ISO dates from GitHub, in UTC."""
+    limit = datetime.fromisoformat(opened) + timedelta(minutes=1)
+    return any(datetime.fromisoformat(moment) > limit for moment in moments)
+
+
 def main() -> None:
     con = connect("pull_request")
     rows = con.execute(f"""SELECT id, agent, split_part(repo_url, '/repos/', 2), number, created_at::TIMESTAMPTZ,
         merged_at IS NULL FROM pull_request_file WHERE created_at < '2026-01-30'
         QUALIFY row_number() OVER (PARTITION BY agent ORDER BY hash(id)) <= {PER_AGENT}""").fetchall()
-    con.execute("""CREATE TABLE e(agent VARCHAR, not_merged BOOL, opened TIMESTAMPTZ, edited TIMESTAMPTZ[],
-        renamed TIMESTAMPTZ[], total INT)""")
-    missing = 0
+    con.execute("CREATE TABLE answers(agent VARCHAR, not_merged BOOL, text_changed BOOL, title_changed BOOL)")
+    problems: Counter = Counter()
     for start in range(0, len(rows), BATCH):
         batch = rows[start:start + BATCH]
-        parts = [f'p{i}: repository(owner: {json.dumps(r[2].split("/")[0])}, name: {json.dumps(r[2].split("/")[1])})'
-                 f' {{ pullRequest(number: {r[3]}) {{ {FIELDS} }} }}' for i, r in enumerate(batch)]
+        parts = []
+        for i, (_, _, repo, number, _, _) in enumerate(batch):
+            owner, name = (json.dumps(part) for part in repo.split("/"))
+            parts.append(f"p{i}: repository(owner: {owner}, name: {name}) "
+                         f"{{ pullRequest(number: {number}) {{ {FIELDS} }} }}")
         answer = graphql("query {" + "\n".join(parts) + "}")
-        if start == 0 and answer.get("errors"):
-            print("first errors", [e.get("type") for e in answer["errors"]][:5], answer["errors"][0].get("message", "")[:200])
+        # Print the type only. The message can hold the name of a repository owner.
+        problems.update(e.get("type", "UNKNOWN") for e in answer.get("errors", []))
         data = answer.get("data") or {}
-        for i, r in enumerate(batch):
+        for i, (_, agent, _, _, _, not_merged) in enumerate(batch):
             pr = (data.get(f"p{i}") or {}).get("pullRequest")
             if not pr:
-                missing += 1
+                problems["pull requests without an answer"] += 1
                 continue
-            edits = pr["userContentEdits"] or {"nodes": [], "totalCount": 0}
-            con.execute("INSERT INTO e VALUES (?,?,?,?,?,?)", [
-                r[1], r[5], pr["createdAt"], [n["editedAt"] for n in edits["nodes"]],
-                [n["createdAt"] for n in pr["timelineItems"]["nodes"]], edits["totalCount"]])
-    print("asked", len(rows), "missing", missing)
-    con.sql("""WITH x AS (SELECT *, len(list_filter(edited, lambda t: t > opened + INTERVAL 1 MINUTE)) > 0 body_edited,
-        len(list_filter(renamed, lambda t: t > opened + INTERVAL 1 MINUTE)) > 0 title_edited FROM e)
-        SELECT agent, count(*) n, avg(body_edited::INT) body_edited, avg(title_edited::INT) title_edited,
-        avg(not_merged::INT) FILTER (body_edited) nm_if_body_edited,
-        avg(not_merged::INT) FILTER (NOT body_edited) nm_if_not FROM x GROUP BY 1 ORDER BY 1""").show(max_width=200)
+            edits = (pr["userContentEdits"] or {"nodes": []})["nodes"]
+            con.execute("INSERT INTO answers VALUES (?,?,?,?)", [
+                agent, not_merged, changed_later(pr["createdAt"], [n["editedAt"] for n in edits]),
+                changed_later(pr["createdAt"], [n["createdAt"] for n in pr["timelineItems"]["nodes"]])])
+    print("asked", len(rows), dict(problems))
+    con.sql("""SELECT agent, count(*) n, round(avg(text_changed::INT), 4) text_changed,
+        round(avg(title_changed::INT), 4) title_changed,
+        round(avg(not_merged::INT) FILTER (text_changed), 4) not_merged_if_changed,
+        round(avg(not_merged::INT) FILTER (NOT text_changed), 4) not_merged_if_same
+        FROM answers GROUP BY 1 ORDER BY 1""").show(max_width=200)
 
 
 if __name__ == "__main__":

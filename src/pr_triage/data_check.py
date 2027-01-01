@@ -75,6 +75,14 @@ def main() -> None:
         SELECT agent, CASE WHEN r.pr_id IS NULL THEN 'no' ELSE 'yes' END, count(*), avg({label}::INT)
         FROM pull_request p LEFT JOIN renamed r ON r.pr_id = p.id WHERE {keep} GROUP BY 1, 2 ORDER BY 1, 2""")
 
+    for name, text in SOURCES.items():
+        add(f"Merged within 5 minutes: {text}", ["agent", "merged PRs", "within 5 minutes"],
+            f"""SELECT agent, count(*), avg((merged_at <= opened_at + INTERVAL 5 MINUTE)::INT) FROM {name}
+            WHERE merged_at IS NOT NULL GROUP BY 1 ORDER BY 1""")
+    add("Agents by opening month", ["month", "agent", "share of PRs"], """
+        SELECT strftime(opened_at, '%Y-%m'), agent, count(*) / sum(count(*)) OVER (PARTITION BY strftime(opened_at, '%Y-%m'))
+        FROM pull_request WHERE opened_at >= '2025-05-01' GROUP BY 1, 2 ORDER BY 1, 3 DESC""")
+
     out = pathlib.Path("out")
     out.mkdir(exist_ok=True)
     (out / "data_check.md").write_text("\n".join(parts))

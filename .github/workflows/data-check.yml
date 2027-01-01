@@ -6,6 +6,8 @@ on:
       - src/pr_triage/data_check.py
       - src/pr_triage/edit_check.py
       - src/pr_triage/dataset.py
+      - src/pr_triage/settings.py
+      - dbt/dbt_project.yml
       - .github/workflows/data-check.yml
   workflow_dispatch:
 permissions:
