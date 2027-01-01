@@ -10,6 +10,6 @@
 | --- | --- |
 | Title | it was never changed, or the first rename event holds the old title |
 | Text | it was never changed, or the edit history holds the version from the opening minute |
-| Commits | no force push happened, all commits could be read. Also, at least one is dated before the opening |
+| Changed lines (estimate) | there was no force push, all commits could be read and one or more are dated before the opening |
 
 **Warning:** a missing first version can hint at the ending. The report therefore shows the share of unmerged PRs for both groups.
