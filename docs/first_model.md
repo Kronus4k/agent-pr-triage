@@ -4,8 +4,8 @@ Measured in the workflow [final-test](https://github.com/Kronus4k/agent-pr-triag
 
 ## Short answer
 
-- A warning from the simple rule was right in **83.4%** of cases, but it found only **4.7%** of the unmerged PRs.
-- LightGBM sorts the PRs best. Its lead over the simple rule on the main metric is **not certain**, so the simple rule stays for now.
+- A warning from the simple rule was right in **83.4%** of cases (95% range 75.2% to 89.0%), but it found only **4.7%** of the unmerged PRs.
+- LightGBM has the highest main metric and the highest average precision. Its lead over the simple rule on the main metric is **not certain**, so the simple rule stays for now.
 - With facts from before the PR alone, 80% precision is reached only for a small part of the PRs.
 
 ## Test
@@ -22,6 +22,7 @@ The models learned from 100,426 PRs opened before November 2, 2025. The test use
 - **Recall:** the share of unmerged PRs that get a warning.
 - **Precision:** the share of warnings that are right.
 - **Main metric:** the limit is read from the test data, so it compares the models but is too good for real use.
+- **95% range:** it comes from drawing the test repositories again. It does not cover a new training run.
 - **Real use:** the limit was fixed on PRs from October 2025, before the test.
 
 ## Decision
@@ -31,7 +32,7 @@ The models learned from 100,426 PRs opened before November 2, 2025. The test use
 | Simple rule | +2.9 points | -0.7 to +6.4 | not clearly better |
 | Logistic regression | +9.9 points | +4.3 to +13.9 | better |
 
-The plan asks for a range above zero against both. LightGBM does not pass.
+The differences come from unrounded numbers. The plan asks for a range above zero against both. LightGBM does not pass.
 
 ## A lower precision finds many more PRs
 
@@ -51,12 +52,16 @@ LightGBM in real use:
 | --- | --- | --- | --- |
 | Repositories in the training data | 25,711 | 86.8% | 7.6% |
 | Repositories not in the training data | 17,133 | 84.6% | 2.9% |
-| Repositories without an earlier agent PR | 2,579 | 100.0% | 0.2% |
+| Repositories without an earlier agent PR | 2,579 | 100.0%, from only 2 or 3 warnings | 0.2% |
+| Without the 10 largest repositories | 37,403 | 86.4% | 6.6% |
 | Claude_Code | 23,602 | 91.0% | 8.0% |
 | Copilot | 14,129 | 78.7% | 4.1% |
 | Cursor | 1,454 | 63.6% | 3.9% |
+| Devin | 1,156 | 96.6% | 7.7% |
+| Google_Jules | 832 | no warnings | 0.0% |
+| OpenAI_Codex | 1,671 | 80.0%, from about 5 warnings | 0.8% |
 
-A new repository gets almost no warnings, because the models use the history of the repository and the author.
+A repository without an earlier agent PR gets almost no warnings. The model still sorts these PRs (average precision 62.6%), but with half of them not merged, few scores pass the fixed limit.
 
 ## What the model uses
 
