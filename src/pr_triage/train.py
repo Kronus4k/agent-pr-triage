@@ -98,22 +98,23 @@ class Logistic:
 
 
 class Boosted:
-    def __init__(self, leaves: int, smallest_leaf: int, rounds: int):
-        self.rounds = rounds
+    def __init__(self, leaves: int, smallest_leaf: int, rounds: int, features: list[str] = FEATURES,
+                 categories: list[str] = CATEGORIES):
+        self.rounds, self.features, self.categories = rounds, features, categories
         self.settings = {
             "objective": "binary", "learning_rate": 0.03, "num_leaves": leaves, "min_data_in_leaf": smallest_leaf,
             "feature_fraction": 0.7, "bagging_fraction": 0.8, "bagging_freq": 1, "lambda_l2": 5.0,
             "seed": SEED, "num_threads": 2, "deterministic": True, "force_row_wise": True, "verbosity": -1}
 
     def prepare(self, frame: pd.DataFrame) -> pd.DataFrame:
-        data = frame[FEATURES].copy()
+        data = frame[self.features].copy()
         for name, known in self.words.items():
             data[name] = pd.Categorical(data[name].where(data[name].isin(known)), categories=known)
         return data
 
     def fit(self, frame: pd.DataFrame, label: np.ndarray) -> "Boosted":
         self.words = {}
-        for name in CATEGORIES:
+        for name in self.categories:
             counts = frame[name].value_counts()
             self.words[name] = sorted(counts[counts >= 100].index)
         self.model = lgb.train(self.settings, lgb.Dataset(self.prepare(frame), label), num_boost_round=self.rounds)

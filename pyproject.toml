@@ -12,6 +12,7 @@ dependencies = [
 [project.optional-dependencies]
 dbt = ["dbt-core", "dbt-duckdb", "dbt-snowflake"]
 model = ["lightgbm", "scikit-learn", "pandas", "pyarrow", "matplotlib"]
+embed = ["fastembed"]
 dev = ["pytest", "ruff"]
 
 [build-system]
