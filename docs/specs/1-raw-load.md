@@ -18,7 +18,7 @@ Title and body change after opening, so version 1 cannot use them. See [the data
 **Rules**
 
 1. Raw means raw: dates stay text. dbt changes the types later.
-2. The load stops when the warehouse has no credit limit, is larger than X-Small or never suspends.
+2. The load stops when the warehouse shows no credit limit, is larger than X-Small or does not suspend within 60 seconds. The check cannot see what the limit does when it is reached.
 3. Each table loads into a new table first. It replaces the live table only when the row count equals the file.
 4. A second run gives the same result.
 5. The job runs only from `main`, with a short-lived login token.

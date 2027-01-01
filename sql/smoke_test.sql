@@ -16,4 +16,4 @@ FROM RAW_PR, LATERAL FLATTEN(input => payload:files) f
 GROUP BY ALL
 ORDER BY pr_number;
 
-SELECT CURRENT_USER() AS login, CURRENT_ROLE() AS role, CURRENT_WAREHOUSE() AS warehouse;
+SELECT CURRENT_ROLE() AS role, CURRENT_WAREHOUSE() AS warehouse;

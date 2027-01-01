@@ -51,16 +51,19 @@ def load_statements(table: str, folder: pathlib.Path) -> list[str]:
 
 
 def load(cursor, table: str, folder: pathlib.Path, expected: int) -> None:
-    for statement in load_statements(table, folder):
-        cursor.execute(statement)
     name = table.upper()
-    rows = cursor.execute(f"SELECT COUNT(*) FROM {name}__NEW").fetchone()[0]
-    if rows != expected:
-        raise SystemExit(f"Stop: {name} has {rows} rows in Snowflake and {expected} in the file. The old table stays.")
-    cursor.execute(f"CREATE TABLE IF NOT EXISTS {name} LIKE {name}__NEW")
-    cursor.execute(f"ALTER TABLE {name}__NEW SWAP WITH {name}")
-    cursor.execute(f"DROP TABLE {name}__NEW")
-    print(f"{name}: {rows:,} rows, same as the file")
+    try:
+        for statement in load_statements(table, folder):
+            cursor.execute(statement)
+        rows = cursor.execute(f"SELECT COUNT(*) FROM {name}__NEW").fetchone()[0]
+        if rows != expected:
+            raise SystemExit(f"Stop: {name} has {rows} rows in Snowflake and {expected} in the file. "
+                             "The old table stays.")
+        # One statement replaces the live table, so readers never see an empty one.
+        cursor.execute(f"CREATE OR REPLACE TABLE {name} CLONE {name}__NEW")
+        print(f"{name}: {rows:,} rows, same as the file")
+    finally:
+        cursor.execute(f"DROP TABLE IF EXISTS {name}__NEW")
 
 
 def main() -> None:
