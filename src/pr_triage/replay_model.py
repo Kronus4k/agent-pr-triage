@@ -120,9 +120,10 @@ def known_opening(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
     asked = {row[0] for row in con.execute("SELECT pr_id FROM raw.opening_text").fetchall()}
     frame = load()
     frame = frame[frame["opened_at"] < pd.Timestamp(LEARN_END)]
-    share = frame["pr_id"].isin(asked).mean()
-    print(f"GitHub was asked for {share:.1%} of {len(frame):,} PRs")
-    if share < MIN_ASKED:
+    share = frame["pr_id"].isin(asked).groupby(frame["opened_at"].dt.strftime("%Y-%m")).mean()
+    print(f"GitHub was asked for {frame['pr_id'].isin(asked).mean():.1%} of {len(frame):,} PRs, "
+          f"at least {share.min():.1%} in each month")
+    if share.min() < MIN_ASKED:
         raise SystemExit("Stop: finish the collection first.")
     return frame.merge(facts, on="pr_id", validate="1:1").sort_values("pr_id", ignore_index=True)
 
@@ -266,13 +267,13 @@ def lock(frame: pd.DataFrame, excluded: set[int], settings: dict) -> bytes:
         "rule_average": float(label.mean()), "features": model.boosted.features, "words": model.boosted.words,
         "booster": model.boosted.model.model_to_string()}
     if model.size:
-        saved |= {"mean": [float(f"{x:.7g}") for x in model.mean],
-                  "components": [[float(f"{x:.7g}") for x in row] for row in model.components]}
+        saved |= {"mean": [float(f"{x:.9g}") for x in model.mean],
+                  "components": [[float(f"{x:.9g}") for x in row] for row in model.components]}
     sample = learn.iloc[:: max(1, len(learn) // 5000)]
     data = gzip.compress(json.dumps(saved).encode(), mtime=0)
     again = Locked(json.loads(gzip.decompress(data))).score(sample)
     print(f"Learned from {len(learn):,} PRs. Largest difference after saving: {np.abs(again - model.score(sample)).max():.2e}")
-    if np.abs(again - model.score(sample)).max() > 1e-3:
+    if np.abs(again - model.score(sample)).max() > 1e-9:
         raise SystemExit("Stop: the saved model does not give the same scores.")
     return data
 

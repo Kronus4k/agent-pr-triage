@@ -47,7 +47,7 @@ These are LightGBM models. Each one also gets a version without the 5 facts abou
 2. With or without author facts: decided for A, B and C on December only, by recall at 60% precision. Without author facts wins when it is at most 1 point lower.
 3. Model: take the highest mean recall at 60% precision of the three. The simplest model within 1 point of that value wins. The order is A, B, C.
 4. Flag limit: for each check period, the limit with the highest recall at a precision of at least 60%. The higher of the two limits is used. This is a small safety margin.
-5. A candidate that does not reach 60% precision in both periods is not eligible. If none is eligible, there is no model to lock and Umar decides.
+5. A candidate, also a version without author facts, that does not reach 60% precision in both periods is not eligible. It is removed before step 2. If none is eligible, there is no model to lock and Umar decides.
 6. The simple rule gets its limit in the same way. If it never reaches 60%, it never flags.
 
 The report also shows the recall and the precision of each candidate at the shared limit, the number of PRs and repositories in each check and the share of the largest repository.
