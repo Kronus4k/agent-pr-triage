@@ -3,6 +3,7 @@ name: upgrade-final
 # The texts come from the workflow cache of opening-text. Only numbers leave this job.
 on:
   push:
+    branches: ["feat/**"]  # not on main, so a merge does not run the test again
     paths:
       - models/upgrade.json
 permissions:
