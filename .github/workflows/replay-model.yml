@@ -1,0 +1,47 @@
+name: replay-model
+# Chooses the model for the replay test on October and December 2025. When the choice is committed, it trains and prints the model.
+# Reads no PR of the replay. Uses no secret and no Snowflake. Only numbers and the trained model leave this job.
+on:
+  push:
+    branches: ["feat/**"]
+    paths:
+      - src/pr_triage/replay_model.py
+      - models/replay_choice.json
+      - .github/workflows/replay-model.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      PR_TRIAGE_DUCKDB: ${{ github.workspace }}/data/pr_triage.duckdb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9
+      - run: uv sync --locked --extra dbt --extra model --extra embed
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: data/opening
+          key: opening-text-none
+          restore-keys: opening-text-
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: data/embeddings
+          key: embeddings-none
+          restore-keys: embeddings-minilm-
+      - run: uv run --no-sync python -m pr_triage.build_local
+      - run: uv run --no-sync dbt build --project-dir dbt --profiles-dir dbt
+      - run: uv run --no-sync python -m pr_triage.embed
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: data/embeddings
+          key: embeddings-minilm-${{ github.run_id }}-${{ github.run_attempt }}
+      - if: ${{ hashFiles('models/replay_choice.json') == '' }}
+        run: uv run --no-sync python -m pr_triage.replay_model
+      - if: ${{ hashFiles('models/replay_choice.json') != '' }}
+        run: uv run --no-sync python -m pr_triage.replay_model --lock
