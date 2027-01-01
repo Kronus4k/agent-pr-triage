@@ -2,7 +2,7 @@ import duckdb
 import pytest
 
 from pr_triage.load_raw import TABLES, export, load, load_statements
-from pr_triage.warehouse import guard_problems
+from pr_triage.warehouse import guard_problems, pick_warehouse
 
 GOOD = {"size": "X-Small", "auto_suspend": 60, "resource_monitor": "LIMIT"}
 
@@ -45,13 +45,15 @@ def test_a_wrong_row_count_keeps_the_old_table(tmp_path):
     cursor = FakeCursor(rows=9)
     with pytest.raises(SystemExit):
         load(cursor, "pull_request", tmp_path, expected=10)
-    assert not any("SWAP" in s for s in cursor.statements)
+    assert not any("CLONE" in s for s in cursor.statements)
+    assert cursor.statements[-1] == "DROP TABLE IF EXISTS PULL_REQUEST__NEW"
 
 
 def test_the_right_row_count_replaces_the_table(tmp_path):
     cursor = FakeCursor(rows=10)
     load(cursor, "pull_request", tmp_path, expected=10)
-    assert any("SWAP" in s for s in cursor.statements)
+    assert "CLONE" in cursor.statements[-2]
+    assert cursor.statements[-1] == "DROP TABLE IF EXISTS PULL_REQUEST__NEW"
 
 
 def test_statements_name_every_column(tmp_path):
@@ -69,3 +71,9 @@ def test_export_keeps_rows_without_a_repository(tmp_path):
     rows = con.execute(f"SELECT * FROM '{tmp_path}/all_pull_request/*.parquet' ORDER BY id")
     assert "title" not in [c[0] for c in rows.description]
     assert [r[9] for r in rows.fetchall()] == [None, 9007199254740991]
+
+
+def test_only_the_exact_warehouse_name_counts():
+    rows = [("PRXTRIAGE_WH", "Large"), ("PR_TRIAGE_WH", "X-Small")]
+    assert pick_warehouse(["name", "size"], rows)["size"] == "X-Small"
+    assert pick_warehouse(["name", "size"], rows[:1]) == {}

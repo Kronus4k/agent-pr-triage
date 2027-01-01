@@ -31,12 +31,16 @@ def guard_problems(warehouse: dict) -> list[str]:
     return problems
 
 
+def pick_warehouse(names: list[str], rows: list[tuple]) -> dict:
+    """SHOW ... LIKE treats an underscore as a wildcard, so keep only the exact name."""
+    found = [dict(zip(names, row, strict=True)) for row in rows]
+    return next((row for row in found if row["name"] == WAREHOUSE), {})
+
+
 def read_warehouse(con) -> dict:
     cursor = con.cursor()
     cursor.execute(f"SHOW WAREHOUSES LIKE '{WAREHOUSE}'")
-    names = [column[0].lower() for column in cursor.description]
-    rows = cursor.fetchall()
-    return dict(zip(names, rows[0], strict=True)) if rows else {}
+    return pick_warehouse([column[0].lower() for column in cursor.description], cursor.fetchall())
 
 
 def check_guard(con) -> None:

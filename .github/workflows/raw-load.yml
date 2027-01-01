@@ -7,6 +7,7 @@ on:
       - src/pr_triage/load_raw.py
       - src/pr_triage/warehouse.py
       - src/pr_triage/settings.py
+      - src/pr_triage/dataset.py
       - .github/workflows/raw-load.yml
   workflow_dispatch:
 permissions:
