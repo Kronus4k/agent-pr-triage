@@ -5,7 +5,7 @@ Measured in the workflows [upgrade](https://github.com/Kronus4k/agent-pr-triage/
 ## Short answer
 
 - Text facts, embeddings and a foundation model do **not** clearly improve the main metric on newer PRs.
-- On October 2025 the embeddings looked much better. On January 2026 this lead was gone.
+- On October 2025 the embeddings looked much better. On January 2026 this lead was gone on the main metric. C still found the most unmerged PRs in real use (8.4%), with a lower precision than A and B.
 - No model clearly beats the simple rule at 80% precision. By the written rule, the simple rule stays.
 - At 60% precision LightGBM finds about twice as many unmerged PRs as the simple rule. That level was not the goal of this test, so it has no range here.
 
@@ -45,19 +45,21 @@ The main metric reads its limit from the test data. Real use has a limit that wa
 | A | Simple rule | +2.2 | -0.9 to +5.6 | not clearly better |
 | B | Simple rule | +2.6 | -1.4 to +5.7 | not clearly better |
 | C | Simple rule | +1.8 | -1.9 to +4.9 | not clearly better |
+| D | Simple rule | +0.8 | -4.1 to +4.6 | not clearly better |
 
 The ranges come from drawing the test repositories again. They do not cover a new training run.
 
-## October looked better than January
+## The October lead of the embeddings did not hold
 
 | Recall at 80% precision | October 2025, used to choose | January 2026, final test |
 | --- | --- | --- |
+| Simple rule | 4.0% | 6.9% |
 | A | 2.1% | 9.1% |
 | B | 4.5% | 9.5% |
 | C | 9.9% | 8.7% |
 | D | 0.9% | 7.7% |
 
-October picked the settings, so its numbers are too good. The metric also depends on a small group of PRs with the highest scores. It moves a lot from month to month.
+October picked the settings, so its numbers can be too good. Still, all models except C scored higher in January. The January models learned from more PRs, so the two months cannot be compared directly. The wide ranges show that the metric is unstable. It depends on a small group of PRs with the highest scores.
 
 ## Other precision levels
 
@@ -71,9 +73,13 @@ Recall on the test, with the best limit for each level:
 | C | 78.5% | 55.6% | 27.3% | 8.7% | 2.6% |
 | D | 78.6% | 50.7% | 24.1% | 7.7% | 0.6% |
 
+## Where it is weak
+
+One third of the test PRs come from Copilot. At 80% precision every model finds at most 3.3% of the unmerged ones. For Claude_Code PRs the models A to D find 21.6% to 24.5%, with the best limit for that group.
+
 ## Limits
 
 - January 2026 is now used twice. A new claim needs newer PRs.
 - TabICLv2 had only 10,000 examples, because it ran on a free CPU. With the same examples it scores 1.8 points above LightGBM, range -3.4 to +5.0. So that is not certain.
-- Claude_Code PRs are mostly found by a line in their final text. Some had that line added later.
+- Claude_Code PRs are mostly found by a line in their final text. That line can be added or removed after opening.
 - 1.2% of the PR numbers now lead to a PR with another opening time. They are left out.
