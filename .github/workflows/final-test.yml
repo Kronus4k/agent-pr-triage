@@ -1,0 +1,28 @@
+name: final-test
+# Step 2: runs the final test with the committed settings. Starts only when those settings change. Uses no secret and no Snowflake.
+on:
+  push:
+    paths:
+      - models/first_model.json
+permissions:
+  contents: read
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PR_TRIAGE_DUCKDB: ${{ github.workspace }}/data/pr_triage.duckdb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9
+      - run: uv sync --locked --extra dbt --extra model
+      - run: uv run --no-sync python -m pr_triage.build_local
+      - run: uv run --no-sync dbt build --project-dir dbt --profiles-dir dbt
+      - run: uv run --no-sync python -m pr_triage.train --final
+      - run: cat out/first_model.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: first-model
+          path: out/

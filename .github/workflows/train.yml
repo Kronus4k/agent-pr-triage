@@ -1,5 +1,5 @@
 name: train
-# Builds the features on the full dataset in DuckDB and compares the models. Uses no secret and no Snowflake.
+# Step 1: builds the features in DuckDB and chooses the settings. Does not touch the test period. Uses no secret and no Snowflake.
 on:
   push:
     paths:
@@ -23,8 +23,8 @@ jobs:
       - run: uv run --no-sync python -m pr_triage.build_local
       - run: uv run --no-sync dbt build --project-dir dbt --profiles-dir dbt
       - run: uv run --no-sync python -m pr_triage.train
-      - run: cat out/first_model.md >> "$GITHUB_STEP_SUMMARY"
+      - run: cat out/choose.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: first-model
+          name: choose
           path: out/

@@ -24,7 +24,8 @@ def test_best_limit_finds_the_highest_recall():
     label = np.array([1, 1, 1, 1, 0, 1, 0, 0])
     score = np.array([0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2])
     # All of the first six: five right of six warnings is 83%. Seven warnings would give 71%.
-    assert train.best_limit(label, score) == (0.4, 1.0)
+    limit, recall = train.best_limit(label, score)
+    assert (limit, recall) == (pytest.approx(0.35), 1.0)
 
 
 def test_equal_scores_get_the_same_answer():
@@ -77,3 +78,43 @@ def test_ranges_are_around_the_measured_value():
     assert result["difference"]["weak"][0] > 0
     low, high = result["good"]["recall"]
     assert low < train.measure(label, good, 1.0)["recall"] < high
+
+
+def test_a_small_move_of_the_average_keeps_the_warnings_of_the_rule():
+    frame = pd.DataFrame({"repo_opened": [20] * 50 + [0] * 50, "repo_still_open": 0, "repo_merged_share":
+                          [0.05] * 50 + [np.nan] * 50})
+    label = np.array([1] * 48 + [0] * 32 + [1] * 20)
+    rule = train.SimpleRule().fit(frame, np.array([1, 0, 0]))
+    limit, recall = train.best_limit(label, rule.score(frame))
+    rule.average -= 0.01
+    assert recall > 0.5
+    assert (rule.score(frame) >= limit).sum() == 50
+
+
+def test_a_model_that_never_warns_has_no_precision():
+    label, score = np.array([1, 0, 0, 0]), np.array([0.1, 0.9, 0.8, 0.7])
+    assert train.best_limit(label, score) == (float("inf"), 0.0)
+    result = train.measure(label, score, float("inf"))
+    assert result["precision"] is None
+    assert result["recall"] == 0
+    spread = train.ranges(label, np.array([1, 1, 2, 3]), {"a": score}, {"a": float("inf")}, draws=20)
+    assert np.isnan(spread["a"]["precision"]).all()
+
+
+def test_the_decision_needs_a_range_above_zero():
+    assert train.verdict(0.03, 0.01) == "better"
+    assert train.verdict(0.03, -0.01) == "not clearly better"
+
+
+def test_both_steps_run(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(train, "candidates", lambda: {
+        "Simple rule": [(train.SimpleRule, ())], "Logistic regression": [(train.Logistic, (10.0,))],
+        "LightGBM": [(train.Boosted, (7, 50, 20))]})
+    frame = invent(6000)
+    settings = train.step_1(frame)
+    assert "January" not in (tmp_path / "out" / "choose.md").read_text()
+    train.step_2(frame, settings)
+    report = (tmp_path / "out" / "first_model.md").read_text()
+    assert "Decision rule" in report
+    assert "nan" not in report

@@ -1,8 +1,13 @@
-"""Compare a simple rule, logistic regression and LightGBM. The plan is in docs/specs/3-first-model.md."""
+"""Compare a simple rule, logistic regression and LightGBM. The plan is in docs/specs/3-first-model.md.
+
+python -m pr_triage.train          step 1: choose settings on October 2025. Does not touch the test period.
+python -m pr_triage.train --final  step 2: read the committed settings and run the final test on January 2026.
+"""
 import json
 import os
 import pathlib
 import platform
+import sys
 
 import duckdb
 import lightgbm as lgb
@@ -22,6 +27,7 @@ MIN_PRECISION = 0.80
 SEED = 7
 CHOOSE = ("2025-08-02", "2025-10-01", "2025-11-02")  # learn before, check from, check until
 TEST = ("2025-11-02", "2026-01-01", "2026-01-31")
+SETTINGS = ROOT / "models" / "first_model.json"
 NUMBERS = [f for f in FEATURES if f not in CATEGORIES]
 LABEL = "is_not_merged"
 
@@ -45,7 +51,9 @@ def best_limit(label: np.ndarray, score: np.ndarray) -> tuple[float, float]:
     if not good.any():
         return float("inf"), 0.0
     place = np.flatnonzero(good)[-1]
-    return float(score[place]), float(hits[place] / label.sum())
+    # Put the limit halfway to the next lower score. A model that learns again can move its scores a little.
+    limit = score[place] if place + 1 == len(score) else (score[place] + score[place + 1]) / 2
+    return float(limit), float(hits[place] / label.sum())
 
 
 def measure(label: np.ndarray, score: np.ndarray, limit: float) -> dict:
@@ -55,8 +63,8 @@ def measure(label: np.ndarray, score: np.ndarray, limit: float) -> dict:
         "PRs": len(label), "not merged": float(label.mean()), "warned": float(warned.mean()),
         "precision": right / warned.sum() if warned.any() else None,
         "recall": right / label.sum() if label.any() else None,
-        "recall at 80% precision": best_limit(label, score)[1],
-        "average precision": float(average_precision_score(label, score)),
+        "recall at 80% precision": best_limit(label, score)[1] if label.any() else None,
+        "average precision": float(average_precision_score(label, score)) if label.any() else None,
     }
 
 
@@ -70,7 +78,7 @@ class SimpleRule:
     def score(self, frame: pd.DataFrame) -> np.ndarray:
         ended = (frame["repo_opened"] - frame["repo_still_open"]).to_numpy(float)
         not_merged = ended * (1 - frame["repo_merged_share"].fillna(0).to_numpy(float))
-        return (not_merged + 5 * self.average) / (ended + 5)
+        return (np.round(not_merged) + 5 * self.average) / (ended + 5)
 
 
 class Logistic:
@@ -95,7 +103,7 @@ class Boosted:
         self.settings = {
             "objective": "binary", "learning_rate": 0.03, "num_leaves": leaves, "min_data_in_leaf": smallest_leaf,
             "feature_fraction": 0.7, "bagging_fraction": 0.8, "bagging_freq": 1, "lambda_l2": 5.0,
-            "seed": SEED, "deterministic": True, "force_row_wise": True, "verbosity": -1}
+            "seed": SEED, "num_threads": 2, "deterministic": True, "force_row_wise": True, "verbosity": -1}
 
     def prepare(self, frame: pd.DataFrame) -> pd.DataFrame:
         data = frame[FEATURES].copy()
@@ -156,12 +164,15 @@ def ranges(label: np.ndarray, groups: np.ndarray, scores: dict[str, np.ndarray],
             y, s = label[rows], scores[name][rows]
             warned = s >= limits[name]
             right = (warned & (y == 1)).sum()
-            samples[name]["precision"].append(right / max(warned.sum(), 1))
-            samples[name]["recall"].append(right / y.sum())
-            samples[name]["recall at 80% precision"].append(best_limit(y, s)[1])
+            any_bad = y.any()
+            samples[name]["precision"].append(right / warned.sum() if warned.any() else np.nan)
+            samples[name]["recall"].append(right / y.sum() if any_bad else np.nan)
+            samples[name]["recall at 80% precision"].append(best_limit(y, s)[1] if any_bad else np.nan)
 
     def interval(values: list) -> tuple[float, float]:
-        low, high = np.percentile(values, [2.5, 97.5])
+        if np.isnan(values).all():
+            return float("nan"), float("nan")
+        low, high = np.nanpercentile(values, [2.5, 97.5])
         return float(low), float(high)
 
     result = {name: {m: interval(v) for m, v in measures.items()} for name, measures in samples.items()}
@@ -194,33 +205,66 @@ def load() -> pd.DataFrame:
     return frame
 
 
-def main() -> None:
-    frame = load()
+def write(name: str, parts: list[str]) -> None:
+    parts.append(f"Python {platform.python_version()}, LightGBM {lgb.__version__}, seed {SEED}")
+    out = pathlib.Path("out")
+    out.mkdir(exist_ok=True)
+    (out / name).write_text("\n\n".join(parts) + "\n")
+    print("\n" + "\n\n".join(parts))
+
+
+def step_1(frame: pd.DataFrame) -> dict:
     chosen = choose(frame, candidates())
+    settings = {name: {"arguments": list(best["arguments"]), "limit": best["limit"]} for name, best in chosen.items()}
+    learn, check = split(frame, CHOOSE)
+    label = check[LABEL].to_numpy(int)
+    rows = {}
+    for name, best in chosen.items():
+        model = best["kind"](*best["arguments"]).fit(learn, learn[LABEL].to_numpy(int))
+        rows[name] = measure(label, model.score(check), best["limit"])
+    write("choose.md", ["# Step 1: choose on October 2025", f"Learn from {len(learn):,} PRs.", table(rows),
+                        "These numbers are too good, because the settings were chosen on the same PRs.",
+                        "```json\n" + json.dumps(settings, indent=1) + "\n```"])
+    return settings
+
+
+def verdict(point: float, low: float) -> str:
+    return "better" if point > 0 and low > 0 else "not clearly better"
+
+
+def step_2(frame: pd.DataFrame, settings: dict) -> None:
+    kinds = {name: options[0][0] for name, options in candidates().items()}
     learn, test = split(frame, TEST)
     label = test[LABEL].to_numpy(int)
-    print(f"\nfinal: learn from {len(learn):,} PRs, test on {len(test):,} PRs in {test['repo_id'].nunique():,} repositories")
-
     scores, limits, models = {}, {}, {}
-    for name, best in chosen.items():
-        models[name] = best["kind"](*best["arguments"]).fit(learn, learn[LABEL].to_numpy(int))
-        scores[name], limits[name] = models[name].score(test), best["limit"]
-        print(f"{name}: settings {best['arguments']}, warning limit {best['limit']:.4f}")
+    for name, setting in settings.items():
+        models[name] = kinds[name](*setting["arguments"]).fit(learn, learn[LABEL].to_numpy(int))
+        scores[name], limits[name] = models[name].score(test), setting["limit"]
 
-    parts = ["# First model numbers", "## Test on January 2026"]
-    always = measure(label, np.ones(len(label)), 0.5)
-    parts.append(table({"Warn always": always} | {n: measure(label, scores[n], limits[n]) for n in scores}))
+    largest = test["repo_id"].value_counts()
+    parts = ["# First model: final test", f"Learn from {len(learn):,} PRs. Test on {len(test):,} PRs from January 2026 "
+             f"in {len(largest):,} repositories. The largest repository has {largest.iloc[0]:,} PRs, "
+             f"the 10 largest have {largest.iloc[:10].sum():,}."]
+    results = {n: measure(label, scores[n], limits[n]) for n in scores}
+    parts.append("## All models\n\n" + table({"Warn always": measure(label, np.ones(len(label)), 0.5)} | results))
 
     spread = ranges(label, test["repo_id"].to_numpy(), scores, limits)
-    parts.append("## 95% ranges\n\n" + "\n".join(f"- {n}: {json.dumps(v)}" for n, v in spread.items()))
+    lines = ["| model | precision | recall | recall at 80% precision |", "|" + " --- |" * 4]
+    for name in scores:
+        lines.append(f"| {name} | " + " | ".join(f"{a:.1%} to {b:.1%}" for a, b in spread[name].values()) + " |")
+    parts.append("## 95% ranges\n\n" + "\n".join(lines))
+
+    lines = ["| LightGBM against | difference in recall at 80% precision | 95% range | verdict |", "|" + " --- |" * 4]
+    for name, (low, high) in spread["difference"].items():
+        point = results["LightGBM"]["recall at 80% precision"] - results[name]["recall at 80% precision"]
+        lines.append(f"| {name} | {point:+.1%} | {low:+.1%} to {high:+.1%} | {verdict(point, low)} |")
+    parts.append("## Decision rule\n\n" + "\n".join(lines))
 
     unseen = ~test["repo_id"].isin(learn["repo_id"]).to_numpy()
     groups = {"repositories in the training data": ~unseen, "repositories not in the training data": unseen,
-              "repositories without an earlier agent PR": (test["repo_opened"] == 0).to_numpy()}
+              "repositories without an earlier agent PR": (test["repo_opened"] == 0).to_numpy(),
+              "without the 10 largest repositories": ~test["repo_id"].isin(largest.index[:10]).to_numpy()}
     groups |= {f"agent {a}": (test["agent"] == a).to_numpy() for a in sorted(test["agent"].unique())}
-    largest = test["repo_id"].value_counts()
-    print(f"largest repository: {largest.iloc[0]:,} PRs, top 10: {largest.iloc[:10].sum():,} PRs")
-    groups["without the 10 largest repositories"] = ~test["repo_id"].isin(largest.index[:10]).to_numpy()
     for name in scores:
         rows = {g: measure(label[mask], scores[name][mask], limits[name]) for g, mask in groups.items() if mask.any()}
         parts.append(f"## Groups: {name}\n\n" + table(rows))
@@ -228,11 +272,14 @@ def main() -> None:
     gain = pd.Series(models["LightGBM"].model.feature_importance("gain"), FEATURES).sort_values(ascending=False)
     parts.append("## Most used features in LightGBM\n\n| feature | share of gain |\n| --- | --- |\n" +
                  "\n".join(f"| {n} | {v / gain.sum():.1%} |" for n, v in gain.head(12).items()))
-    parts.append(f"Python {platform.python_version()}, LightGBM {lgb.__version__}, seed {SEED}")
-    out = pathlib.Path("out")
-    out.mkdir(exist_ok=True)
-    (out / "first_model.md").write_text("\n\n".join(parts) + "\n")
-    print("\n" + "\n\n".join(parts))
+    write("first_model.md", parts)
+
+
+def main() -> None:
+    if "--final" in sys.argv:
+        step_2(load(), json.loads(SETTINGS.read_text()))
+    else:
+        step_1(load())
 
 
 if __name__ == "__main__":
