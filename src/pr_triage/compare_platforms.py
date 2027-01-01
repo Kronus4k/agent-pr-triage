@@ -49,7 +49,7 @@ def main() -> None:
     wrong = 0
     print("\n| table | rows in DuckDB | rows in Snowflake | columns | values that differ |\n| --- | --- | --- | --- | --- |")
     for schema, name in [("raw", t) for t in RAW] + [("features", t) for t in TABLES]:
-        rows = local.execute(f"SELECT count(*) FROM {schema}.{name}").fetchone()[0]
+        rows = local.execute(f"SELECT count(*) FROM {schema}.{name}").fetchall()[0][0]  # fetchone would block the next read
         there = cursor.execute(f"SELECT COUNT(*) FROM {schema}.{name}").fetchone()[0]
         found: dict[str, int] = {}
         if schema == "features":

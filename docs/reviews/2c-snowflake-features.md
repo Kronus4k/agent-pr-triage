@@ -14,4 +14,4 @@ A second review with fresh context read the branch before its first run on Snowf
 
 **Open:** nothing.
 
-**First run:** the features were equal. The comparison itself stopped at the second table, because it used one DuckDB connection for both. Each table now has its own connection. This small correction was checked with a local run and a test.
+**First run:** the 33 columns of `pr_features` were equal. Then the comparison stopped with an error, because one DuckDB connection was used for too much. The first correction did not work. A second review found that. A test now runs the whole comparison with a second DuckDB file in the place of Snowflake.

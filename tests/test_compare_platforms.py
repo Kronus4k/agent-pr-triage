@@ -1,7 +1,8 @@
 import duckdb
 import pytest
 
-from pr_triage.compare_platforms import compare, differences
+from pr_triage import compare_platforms as platforms
+from pr_triage.compare_platforms import differences
 from pr_triage.load_texts import check_not_fewer, export
 from pr_triage.opening_text import save
 
@@ -56,9 +57,43 @@ def test_the_same_pr_twice_stops_the_export(tmp_path):
         export(tmp_path / "in", tmp_path / "again")
 
 
-def test_two_tables_after_each_other():
-    con = duckdb.connect()
-    for name in ("a", "b"):
-        con.execute(f"CREATE TABLE {name} AS SELECT 1 pr_id, TIMESTAMP '2025-01-01' opened_at")
-        found = compare(con.sql(f"SELECT * FROM {name}").to_arrow_table(), con.sql(f"SELECT * FROM {name}").to_arrow_table())
-        assert sum(found.values()) == 0
+@pytest.mark.parametrize("change, stops", [(0, False), (1, True)])
+def test_the_whole_comparison(tmp_path, monkeypatch, capsys, change, stops):
+    """A second DuckDB file plays the part of Snowflake."""
+    def fill(name, value):
+        with duckdb.connect(str(tmp_path / name)) as con:
+            con.execute("CREATE SCHEMA raw; CREATE SCHEMA features")
+            for table in platforms.RAW:
+                con.execute(f"CREATE TABLE raw.{table} AS SELECT 1 id")
+            for table in platforms.TABLES:
+                con.execute(f"CREATE TABLE features.{table} AS SELECT 1 pr_id, TIMESTAMP '2025-01-01' opened_at, {value} v")
+
+    class Snowflake:
+        con = duckdb.connect()
+
+        def cursor(self):
+            return self
+
+        def execute(self, query):
+            self.query = query
+            return self
+
+        def fetchone(self):
+            return self.con.execute(self.query).fetchall()[0]
+
+        def fetch_arrow_all(self):
+            return self.con.sql(self.query).to_arrow_table()
+
+    fill("here.duckdb", 5)
+    fill("there.duckdb", 5 + change)
+    Snowflake.con.execute(f"ATTACH '{tmp_path}/there.duckdb' AS there (READ_ONLY); USE there")
+    monkeypatch.setenv("PR_TRIAGE_DUCKDB", str(tmp_path / "here.duckdb"))
+    monkeypatch.setattr(platforms, "connect", Snowflake)
+    monkeypatch.setattr(platforms, "check_guard", lambda con: None)
+    if stops:
+        with pytest.raises(SystemExit, match="do not agree"):
+            platforms.main()
+        assert "{'v': 1}" in capsys.readouterr().out
+    else:
+        platforms.main()
+        assert "features.pr_text_features | 1 | 1 | 3 | none" in capsys.readouterr().out
