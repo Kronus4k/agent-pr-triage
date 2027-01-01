@@ -61,7 +61,7 @@ LightGBM in real use:
 | Google_Jules | 832 | no warnings | 0.0% |
 | OpenAI_Codex | 1,671 | 80.0%, from about 5 warnings | 0.8% |
 
-A repository without an earlier agent PR gets almost no warnings. The model still sorts these PRs (average precision 62.6%), but with half of them not merged, few scores pass the fixed limit.
+A repository without an earlier agent PR gets almost no warnings. The model still sorts these PRs (average precision 62.6%), but very few pass the fixed limit.
 
 ## What the model uses
 
