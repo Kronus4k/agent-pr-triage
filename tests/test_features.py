@@ -57,6 +57,16 @@ TEXTS = [
     ("Wipe the cache", "Resolves: owner/repo#7", False, {"text_closes_issue": 1}),
     ("Fix #7", "closes https://github.com/a/b/issues/7", False,
      {"title_has_ticket": 1, "text_closes_issue": 1, "text_links": 1}),
+    ("Upgrade to React 19", "## Testing\n```\n# a comment\n```\nran it", False,
+     {"title_is_version_update": 1, "text_headings": 1, "text_names_tests": 1, "text_code_marks": 2}),
+    ("Update dependency eslint to ^9.1.0", "No breaking changes\n- [ ] Breaking change", False,
+     {"title_is_version_update": 1, "text_open_tasks": 1}),
+    ("Update button to 3 columns", "<!-- Closes #123 - old -->", False, {}),
+    ("Fix UTF-8 decoding for GPT-5", "**Fixes:** #12", False, {"text_closes_issue": 1}),
+    ("[codex] fix: a", "x", False, {"title_kind": "fix"}),
+    ("✨ feat: b", "x", False, {"title_kind": "feat"}),
+    ("Draft release notes generator", "x", False, {}),
+    ("Draft: new page", "x", False, {"title_says_unfinished": 1}),
 ]
 
 

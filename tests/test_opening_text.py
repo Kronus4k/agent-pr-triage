@@ -92,3 +92,31 @@ def test_the_budget_stops_at_the_hourly_limit():
 def test_names_are_sent_as_text(github, tmp_path):
     ot.read_batch([(1, 'a"b/c', 1, OPENED)], ot.Budget(time.time() + 60))
     assert f"owner: {json.dumps('a' + chr(34) + 'b')}" in github[0]
+
+
+def test_a_partial_answer_is_asked_again():
+    assert ot.read_answer(ROW, pr(userContentEdits=None), "SERVICE_ERROR")[1] == "no answer"
+    assert ot.opening_state(pr() | {"events": None}) == (None, "now", None)
+    assert ot.opening_state(pr([event("RenamedTitleEvent")]))[0] is None
+
+
+def test_a_dropped_connection_gives_no_answer(monkeypatch):
+    def broken(*_, **__):
+        raise ot.http.client.IncompleteRead(b"")
+
+    monkeypatch.setenv("GITHUB_TOKEN", "x")
+    monkeypatch.setattr(ot.urllib.request, "urlopen", broken)
+    monkeypatch.setattr(ot.time, "sleep", lambda _: None)
+    assert ot.ask("query", ot.Budget(time.time() + 60)) is None
+
+
+def test_the_report_shows_no_ending_from_the_test_period(tmp_path, capfd):
+    ot.save(tmp_path, [(1, "found", "a", "b", True), (2, "found", "a", "b", False)])
+    with duckdb.connect() as con:
+        con.execute("CREATE TABLE raw_prs(id INT, repo_url VARCHAR, number INT, created_at VARCHAR, merged_at VARCHAR, agent VARCHAR)")
+        con.execute("""INSERT INTO raw_prs VALUES (1, 'x/repos/a/b', 1, '2026-01-05T00:00:00Z', NULL, 'late'),
+            (2, 'x/repos/a/b', 2, '2025-10-05T00:00:00Z', NULL, 'early')""")
+        ot.prepare(con, "raw_prs")
+        assert con.execute("SELECT not_merged FROM wanted ORDER BY pr_id").fetchall() == [(None,), (True,)]
+        ot.report(con, tmp_path)
+        ot.report(con, tmp_path / "empty")

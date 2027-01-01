@@ -16,7 +16,7 @@ Written before the texts were collected and before any of these models ran.
 
 - Source: the GitHub API, read only, inside the hourly limit of the workflow token (1,000 points).
 - The opening time from GitHub must equal the time in the dataset. If not, the answer belongs to another PR and is not used.
-- The texts stay in the workflow cache. They are not published, because they can hold names. The log shows counts only.
+- The texts stay in the workflow cache and not in a file for download, because they can hold names. The cache is not a secret store: other workflows of this repository can read it. The texts are public on GitHub. The log shows counts only.
 - No events after the opening are stored, also not the fact that a title was changed.
 
 ## 2. Fair comparison
@@ -42,5 +42,7 @@ Time split, metric and ranges stay as in [spec 3](3-first-model.md).
 ## 4. Decision rule
 
 A step stays only when its main metric on the final test is higher than the step it builds on (B against A, C against B, D against B). The 95% range of the difference must also be above zero. The best model replaces the simple rule only when it passes the same check against the simple rule.
+
+The first trial run of the collector printed one table that mixed 1,064 January PRs with older ones. It showed the share of unmerged drafts. The draft feature was planned before that run. The collector no longer prints endings from January.
 
 January 2026 was already used once for the first model. This is its second and last use for version 1. Later claims need newer PRs.

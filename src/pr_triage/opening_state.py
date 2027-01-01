@@ -34,7 +34,7 @@ def opening_text(pr: dict) -> str | None:
         return None
     if not edits["totalCount"]:
         return pr["body"]
-    if not any(edits["nodes"]):  # GitHub sometimes returns an empty entry
+    if not any(edits["nodes"] or []):  # GitHub sometimes returns an empty entry
         return None
     oldest = edits["nodes"][-1]
     if moment(oldest["editedAt"]) <= moment(pr["createdAt"]) + timedelta(minutes=1):

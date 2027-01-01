@@ -3,6 +3,7 @@
 The plan is in docs/specs/3b-model-upgrade.md. The log shows counts only, because titles and texts can hold names.
 """
 import argparse
+import http.client
 import json
 import os
 import pathlib
@@ -39,17 +40,20 @@ PERIODS = {
 def first_event(pr: dict, kinds: set[str]) -> tuple[bool, dict | None]:
     """Return if the answer is certain. Also return the first event of these kinds. GitHub lists the oldest event first."""
     events = pr["events"]
-    for event in events["nodes"]:
+    nodes = (events or {}).get("nodes")
+    if nodes is None:
+        return False, None
+    for event in nodes:
         if not event:  # an empty entry can hide the event that we look for
             return False, None
         if event["__typename"] in kinds:
             return True, event
-    return events["filteredCount"] <= len(events["nodes"]), None
+    return events["filteredCount"] <= len(nodes), None
 
 
 def opening_state(pr: dict) -> tuple[str | None, str | None, bool | None]:
     certain, rename = first_event(pr, {"RenamedTitleEvent"})
-    title = (rename["previousTitle"] if rename else pr["title"]) if certain else None
+    title = (rename.get("previousTitle") if rename else pr["title"]) if certain else None
     certain, change = first_event(pr, set(DRAFT_BEFORE))
     draft = (DRAFT_BEFORE[change["__typename"]] if change else pr["isDraft"]) if certain else None
     return title, opening_text(pr), draft
@@ -58,7 +62,8 @@ def opening_state(pr: dict) -> tuple[str | None, str | None, bool | None]:
 def read_answer(row: tuple, pr: dict | None, error: str | None) -> tuple:
     """One output row: id, status, title, text, draft. Only the status "found" has the other values."""
     pr_id, _, _, opened = row
-    if not pr:
+    # A partial answer comes with an error. It must be asked again, or a short problem would remove the PR for good.
+    if not pr or error:
         return pr_id, "not found" if error == "NOT_FOUND" else "no answer", None, None, None
     if moment(pr["createdAt"]) != moment(opened):
         return pr_id, "other PR", None, None, None
@@ -113,8 +118,11 @@ def ask(query: str, budget: Budget) -> dict | None:
             if error.code in (403, 429):
                 budget.pause(time.time() + int(error.headers.get("Retry-After") or 60))
                 continue
+            if error.code == 401:
+                raise SystemExit("Stop: GitHub does not accept the token.") from None
+            time.sleep(5)
             return None  # 502 and 504: too much work in one query
-        except (OSError, ValueError):
+        except (OSError, ValueError, http.client.HTTPException):
             time.sleep(5 * (attempt + 1))
             continue
         if any(e.get("type") in ("RATE_LIMITED", "RATE_LIMIT") for e in answer.get("errors", [])):
@@ -190,18 +198,30 @@ def collect(rows: list[tuple], folder: pathlib.Path, budget: Budget) -> Counter:
 
 
 def report(con: duckdb.DuckDBPyConnection, folder: pathlib.Path) -> None:
-    """Counts only. Shows if the PRs without an opening state ended in another way."""
+    """Counts only. Shows no ending of PRs from 2026, because that is the test period."""
+    if not known_ids(folder):
+        return
     con.sql(f"""SELECT strftime(opened, '%Y-%m') opened_month, count(*) asked, count(*) FILTER (status = 'found') found,
         round(avg((status = 'found')::INT), 4) share_found,
+        count(*) FILTER (status = 'not found') not_found, count(*) FILTER (status = 'other PR') other_pr,
+        count(*) FILTER (status = 'unknown') unknown,
         round(avg(not_merged::INT) FILTER (status = 'found'), 3) not_merged_found,
         round(avg(not_merged::INT) FILTER (status <> 'found'), 3) not_merged_others
-        FROM wanted JOIN '{folder}/part-*.parquet' USING (pr_id) GROUP BY ROLLUP(1) ORDER BY 1 NULLS LAST""").show()
+        FROM wanted JOIN '{folder}/part-*.parquet' USING (pr_id) GROUP BY ROLLUP(1) ORDER BY 1 NULLS LAST""").show(max_width=200)
     con.sql(f"""SELECT agent, count(*) found, round(avg(is_draft::INT), 3) draft, round(median(length(title))) title_length,
         round(median(length(body))) text_length, round(avg((body = '')::INT), 3) no_text,
         round(avg(not_merged::INT) FILTER (is_draft), 3) not_merged_draft,
         round(avg(not_merged::INT) FILTER (NOT is_draft), 3) not_merged_not_draft
         FROM wanted JOIN '{folder}/part-*.parquet' USING (pr_id) WHERE status = 'found'
         GROUP BY ROLLUP(1) ORDER BY 1 NULLS LAST""").show(max_width=200)
+
+
+def prepare(con: duckdb.DuckDBPyConnection, source: str) -> None:
+    con.execute(f"""CREATE TABLE wanted AS SELECT id::BIGINT pr_id, split_part(repo_url, '/repos/', 2) repo,
+        "number" pr_number, created_at, agent, (created_at::TIMESTAMPTZ)::TIMESTAMP opened,
+        CASE WHEN created_at < '2026'
+            THEN merged_at IS NULL OR merged_at::TIMESTAMPTZ > created_at::TIMESTAMPTZ + INTERVAL 60 DAY END not_merged
+        FROM {source}""")
 
 
 def main() -> None:
@@ -212,10 +232,7 @@ def main() -> None:
     options.add_argument("--folder", type=pathlib.Path, default=FOLDER)
     options = options.parse_args()
     con = connect("pull_request")
-    con.execute("""CREATE TABLE wanted AS SELECT id::BIGINT pr_id, split_part(repo_url, '/repos/', 2) repo,
-        "number" pr_number, created_at, agent, (created_at::TIMESTAMPTZ)::TIMESTAMP opened,
-        merged_at IS NULL OR merged_at::TIMESTAMPTZ > created_at::TIMESTAMPTZ + INTERVAL 60 DAY not_merged
-        FROM pull_request_file""")
+    prepare(con, "pull_request_file")
     rows = con.execute(f"""SELECT pr_id, repo, pr_number, created_at FROM wanted WHERE {PERIODS[options.period]}
         ORDER BY hash(pr_id) LIMIT {options.limit}""").fetchall()
     counts = collect(rows, options.folder, Budget(time.time() + options.minutes * 60))

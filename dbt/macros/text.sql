@@ -10,3 +10,10 @@
     {%- else -%} len(regexp_extract_all({{ text }}, '{{ pattern }}'))
     {%- endif -%}
 {%- endmacro %}
+
+{# Snowflake replaces all matches by default. DuckDB needs the option g. #}
+{% macro without(text, pattern) -%}
+    {%- if target.type == 'snowflake' -%} regexp_replace({{ text }}, '{{ pattern }}', ' ')
+    {%- else -%} regexp_replace({{ text }}, '{{ pattern }}', ' ', 'g')
+    {%- endif -%}
+{%- endmacro %}

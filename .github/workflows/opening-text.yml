@@ -27,7 +27,7 @@ jobs:
       - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: data/opening
-          key: opening-text-${{ github.run_id }}-rest
+          key: opening-text-${{ github.run_id }}-${{ github.run_attempt }}-rest
           restore-keys: opening-text-
       - name: Learning period and October
         run: uv run --no-sync python -m pr_triage.opening_text choose --limit "$LIMIT" --minutes 200
@@ -35,11 +35,11 @@ jobs:
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: data/opening
-          key: opening-text-${{ github.run_id }}-choose
+          key: opening-text-${{ github.run_id }}-${{ github.run_attempt }}-choose
       - name: Other PRs
         run: uv run --no-sync python -m pr_triage.opening_text rest --limit "$LIMIT" --minutes 130
       - if: ${{ !cancelled() }}
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: data/opening
-          key: opening-text-${{ github.run_id }}-rest
+          key: opening-text-${{ github.run_id }}-${{ github.run_attempt }}-rest
