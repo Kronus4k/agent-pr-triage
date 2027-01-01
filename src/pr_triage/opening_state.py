@@ -8,11 +8,12 @@ from pr_triage.edit_check import graphql
 
 PER_AGENT = 200
 BATCH = 10
+# In a timeline, totalCount counts all events. filteredCount counts only the asked type.
 FIELDS = """createdAt title body
  userContentEdits(last: 1) { totalCount nodes { editedAt diff } }
  renames: timelineItems(itemTypes: [RENAMED_TITLE_EVENT], first: 1) {
-   totalCount nodes { ... on RenamedTitleEvent { createdAt previousTitle } } }
- pushes: timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT], first: 1) { totalCount }
+   filteredCount nodes { ... on RenamedTitleEvent { createdAt previousTitle } } }
+ pushes: timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT], first: 1) { filteredCount }
  commits(first: 50) { totalCount nodes { commit { committedDate additions deletions } } }"""
 
 
@@ -22,7 +23,7 @@ def moment(text: str) -> datetime:
 
 def opening_title(pr: dict) -> str | None:
     renames = pr["renames"]
-    return renames["nodes"][0].get("previousTitle") if renames["totalCount"] else pr["title"]
+    return renames["nodes"][0].get("previousTitle") if renames["filteredCount"] else pr["title"]
 
 
 def opening_text(pr: dict) -> str | None:
@@ -30,6 +31,8 @@ def opening_text(pr: dict) -> str | None:
     edits = pr["userContentEdits"] or {"totalCount": 0, "nodes": []}
     if not edits["totalCount"]:
         return pr["body"]
+    if not edits["nodes"]:
+        return None
     oldest = edits["nodes"][-1]
     if moment(oldest["editedAt"]) <= moment(pr["createdAt"]) + timedelta(minutes=1):
         return oldest["diff"]
@@ -39,7 +42,7 @@ def opening_text(pr: dict) -> str | None:
 def opening_lines(pr: dict) -> int | None:
     """Changed lines in the commits that existed at opening. None when the first commits are not known."""
     commits = pr["commits"]
-    if pr["pushes"]["totalCount"] or commits["totalCount"] > len(commits["nodes"]):
+    if pr["pushes"]["filteredCount"] or commits["totalCount"] > len(commits["nodes"]):
         return None
     early = [c["commit"] for c in commits["nodes"] if moment(c["commit"]["committedDate"]) <= moment(pr["createdAt"])]
     return sum(c["additions"] + c["deletions"] for c in early) if early else None

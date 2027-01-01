@@ -5,7 +5,7 @@ OPENED = "2025-10-01T10:00:00Z"
 
 def pr(**changes):
     base = {"createdAt": OPENED, "title": "now", "body": "now", "userContentEdits": {"totalCount": 0, "nodes": []},
-            "renames": {"totalCount": 0, "nodes": []}, "pushes": {"totalCount": 0},
+            "renames": {"filteredCount": 0, "nodes": []}, "pushes": {"filteredCount": 0},
             "commits": {"totalCount": 1, "nodes": [commit("2025-10-01T09:00:00Z", 5)]}}
     return base | changes
 
@@ -19,7 +19,7 @@ def test_an_unchanged_pr_is_its_own_first_version():
 
 
 def test_a_renamed_pr_gives_the_old_title():
-    renamed = {"totalCount": 2, "nodes": [{"createdAt": OPENED, "previousTitle": "first"}]}
+    renamed = {"filteredCount": 2, "nodes": [{"createdAt": OPENED, "previousTitle": "first"}]}
     assert opening_title(pr(renames=renamed)) == "first"
 
 
@@ -41,4 +41,4 @@ def test_unknown_first_commits_give_nothing():
     too_many = {"totalCount": 80, "nodes": [commit("2025-10-01T09:00:00Z", 5)]}
     assert opening_lines(pr(commits=later)) is None
     assert opening_lines(pr(commits=too_many)) is None
-    assert opening_lines(pr(pushes={"totalCount": 1})) is None
+    assert opening_lines(pr(pushes={"filteredCount": 1})) is None
