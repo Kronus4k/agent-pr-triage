@@ -235,6 +235,20 @@ def choose(periods: dict[str, tuple[pd.DataFrame, pd.DataFrame]]) -> dict | None
     return settings
 
 
+def gap_cost(periods: dict, full: pd.DataFrame) -> str:
+    """How much do the author facts suffer from the gap? For the report only. The choice does not use it."""
+    learn, check = periods[DECEMBER]
+    label, rows = check[LABEL].to_numpy(int), {}
+    whole = check.drop(columns=AUTHOR).merge(full, on="pr_id", how="left", validate="1:1")
+    for kind in "ABC":
+        model = Model(kind, True, 16 if kind == "C" else 0, 15, 400, 300).fit(learn, learn[LABEL].to_numpy(int))
+        rows[kind] = {name: best_limit(label, model.score(data), GOAL)[1]
+                      for name, data in (("full history", whole), ("with the gap", check))}
+    changed = (whole[AUTHOR].fillna(-1).to_numpy() != check[AUTHOR].fillna(-1).to_numpy()).any(axis=1).mean()
+    return (f"## What the gap in the author history costs, December 2025\n\nThe gap changes an author fact of {changed:.1%} "
+            "of the PRs. Recall at 60% precision, all with the settings 15, 400, 300:\n\n" + table(rows))
+
+
 class Locked:
     """The saved model. It needs no training data."""
 
@@ -292,6 +306,7 @@ def main() -> None:
                                          similar_repositories(con, dates[1]), excluded)
                        for name, dates in PERIODS.items()}
             choose(periods)
+            print("\n" + gap_cost(periods, author_history(con, *PERIODS[DECEMBER][1:3], None)))
             return
     data = lock(frame, excluded, json.loads(CHOICE.read_text()))
     print("sha256", hashlib.sha256(data).hexdigest())

@@ -116,6 +116,12 @@ def test_choose_and_lock(frame, tmp_path):
     assert locked.rule(frame.iloc[:50]).shape == (50,)
 
 
+def test_the_cost_of_the_gap_is_measured(frame):
+    report = rm.gap_cost(periods(frame), frame[["pr_id", *rm.AUTHOR]])
+    assert "nan" not in report
+    assert "| C |" in report
+
+
 @pytest.mark.parametrize("kind", ["A", "B"])
 def test_simple_models_can_be_locked(frame, kind):
     settings = {"kind": kind, "author_facts": False, "arguments": [0, 7, 50, 20], "limit": 0.5, "rule_limit": None}
