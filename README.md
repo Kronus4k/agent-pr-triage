@@ -15,6 +15,18 @@ uv sync --all-extras
 uv run pytest
 ```
 
+## Build the features on the sample
+
+No account and no download of the full dataset is needed. The sample has 7,367 PRs from 150 repositories. Names are replaced with hashes. See [the rules](docs/specs/2b-visitor-sample.md).
+
+```
+uv run python -m pr_triage.build_local --sample
+cd dbt
+uv run dbt build
+```
+
+The result is the table `features.pr_features` in `data/pr_triage.duckdb`. The sample shows how the code works. It is too small to measure a model.
+
 ## Data credit
 
 The history comes from the [AIDev dataset](https://huggingface.co/datasets/hao-li/AIDev) by Hao Li, Haoxiang Zhang and Ahmed E. Hassan, license [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Papers: [The Rise of AI Teammates in Software Engineering 3.0](https://arxiv.org/abs/2507.15003) and [AIDev: Studying AI Coding Agents on GitHub](https://arxiv.org/abs/2602.09185). This project selects rows, adds a label and builds features from it.

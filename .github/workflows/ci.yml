@@ -15,3 +15,8 @@ jobs:
       - run: uv sync --locked --all-extras
       - run: uv run ruff check .
       - run: uv run pytest -q
+      - name: Build and test the features on the sample, as in the README
+        run: |
+          uv run python -m pr_triage.build_local --sample
+          cd dbt
+          uv run dbt build

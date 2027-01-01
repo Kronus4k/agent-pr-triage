@@ -1,0 +1,22 @@
+name: make-sample
+# Makes the small sample for visitors without real names. Uses no secret and no Snowflake.
+on:
+  push:
+    paths:
+      - src/pr_triage/make_sample.py
+      - .github/workflows/make-sample.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9
+      - run: uv sync --locked
+      # The log holds the files as text. They have no real names, so the log can be public.
+      - run: uv run --no-sync python -m pr_triage.make_sample out

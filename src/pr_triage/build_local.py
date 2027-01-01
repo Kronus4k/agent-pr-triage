@@ -1,6 +1,11 @@
-"""Create the raw tables in a local DuckDB file, from the full dataset or from other Parquet files."""
+"""Create the raw tables in a local DuckDB file.
+
+python -m pr_triage.build_local           the full dataset, a download of several gigabytes
+python -m pr_triage.build_local --sample  the small sample in this repository
+"""
 import os
 import pathlib
+import sys
 
 import duckdb
 
@@ -38,7 +43,8 @@ def add_opening_texts(database: pathlib.Path, folder: pathlib.Path = ROOT / "dat
 
 def main() -> None:
     database = pathlib.Path(os.environ.get("PR_TRIAGE_DUCKDB", ROOT / "data" / "pr_triage.duckdb"))
-    build(database, {table: download(table) for table in RAW})
+    sample = "--sample" in sys.argv
+    build(database, {table: str(ROOT / "sample" / f"{table}.parquet") if sample else download(table) for table in RAW})
     add_opening_texts(database)
 
 
