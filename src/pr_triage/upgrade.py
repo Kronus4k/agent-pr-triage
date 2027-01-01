@@ -141,7 +141,7 @@ OPTIONS = {
 
 
 def load_all(dates: tuple[str, str, str]) -> tuple[pd.DataFrame, str]:
-    """PRs with a known label and a known opening state, and a table about the PRs that are left out.
+    """PRs with a known label and a known opening state. Also a table about the PRs that are left out.
 
     Only PRs of the given periods are returned, so choosing the settings cannot see the test.
     """
