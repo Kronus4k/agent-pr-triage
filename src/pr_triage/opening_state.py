@@ -29,7 +29,9 @@ def opening_title(pr: dict) -> str | None:
 
 def opening_text(pr: dict) -> str | None:
     """The API lists the newest edit first, so the last entry is the oldest version."""
-    edits = pr["userContentEdits"] or {"totalCount": 0, "nodes": []}
+    edits = pr["userContentEdits"]
+    if edits is None:  # no answer is not the same as no edit
+        return None
     if not edits["totalCount"]:
         return pr["body"]
     if not any(edits["nodes"]):  # GitHub sometimes returns an empty entry
@@ -41,7 +43,10 @@ def opening_text(pr: dict) -> str | None:
 
 
 def opening_lines(pr: dict) -> int | None:
-    """Changed lines in the commits that existed at opening. None when the first commits are not known."""
+    """Estimate the changed lines at opening from the commits that are dated before it.
+
+    The date belongs to the commit, not to the push, so this is not exact. None when it cannot be known.
+    """
     commits = pr["commits"]
     if pr["pushes"]["filteredCount"] or commits["totalCount"] > len(commits["nodes"]):
         return None
@@ -62,10 +67,11 @@ def main() -> None:
         merged_at IS NULL OR merged_at::TIMESTAMPTZ > created_at::TIMESTAMPTZ + INTERVAL 60 DAY
         FROM pull_request_file WHERE created_at::TIMESTAMPTZ <= TIMESTAMPTZ '2026-01-31 00:00+00'
         QUALIFY row_number() OVER (PARTITION BY agent ORDER BY hash(id + 1)) <= {PER_AGENT}""").fetchall()
-    con.execute("""CREATE TABLE answers(agent VARCHAR, not_merged BOOL, title BOOL, body BOOL, lines BOOL)""")
+    con.execute("""CREATE TABLE answers(agent VARCHAR, not_merged BOOL, title BOOL, body BOOL, lines BOOL, no_lines BOOL, renamed BOOL)""")
     problems: Counter = Counter()
     cost = 0
     full_text: Counter = Counter()
+    missing: Counter = Counter()
     for start in range(0, len(rows), BATCH):
         batch = rows[start:start + BATCH]
         parts = ["rateLimit { cost remaining }"]
@@ -81,15 +87,20 @@ def main() -> None:
             pr = (data.get(f"p{i}") or {}).get("pullRequest")
             if not pr:
                 problems["pull requests without an answer"] += 1
+                missing[not_merged] += 1
                 continue
             newest = [n for n in (pr["newest"] or {"nodes": []})["nodes"] if n]
             if newest:
                 full_text[same_text(newest[0]["diff"], pr["body"])] += 1
-            con.execute("INSERT INTO answers VALUES (?,?,?,?,?)", [
+            con.execute("INSERT INTO answers VALUES (?,?,?,?,?,?,?)", [
                 agent, not_merged, opening_title(pr) is not None, opening_text(pr) is not None,
-                opening_lines(pr) is not None])
+                opening_lines(pr) is not None, opening_lines(pr) == 0,
+                pr["renames"]["filteredCount"] > 0])
     print("asked", len(rows), dict(problems), "API cost", cost)
     print("edited PRs where the newest stored version equals the current text:", dict(full_text))
+    print("without an answer, by not merged:", dict(missing))
+    con.sql("""SELECT count(*) n, count(*) FILTER (renamed) renamed, count(*) FILTER (no_lines) zero_lines,
+        count(*) FILTER (lines) lines_known FROM answers""").show()
     for part in ("title", "body", "lines"):
         print(f"\n{part}: share with a known first version")
         con.sql(f"""SELECT agent, count(*) n, round(avg({part}::INT), 3) known,
