@@ -32,7 +32,7 @@ def opening_text(pr: dict) -> str | None:
     edits = pr["userContentEdits"] or {"totalCount": 0, "nodes": []}
     if not edits["totalCount"]:
         return pr["body"]
-    if not edits["nodes"]:
+    if not any(edits["nodes"]):  # GitHub sometimes returns an empty entry
         return None
     oldest = edits["nodes"][-1]
     if moment(oldest["editedAt"]) <= moment(pr["createdAt"]) + timedelta(minutes=1):
@@ -80,7 +80,7 @@ def main() -> None:
             if not pr:
                 problems["pull requests without an answer"] += 1
                 continue
-            newest = (pr["newest"] or {"nodes": []})["nodes"]
+            newest = [n for n in (pr["newest"] or {"nodes": []})["nodes"] if n]
             if newest:
                 full_text[same_text(newest[0]["diff"], pr["body"])] += 1
             con.execute("INSERT INTO answers VALUES (?,?,?,?,?)", [

@@ -47,3 +47,7 @@ def test_unknown_first_commits_give_nothing():
 def test_a_patch_is_not_the_full_text():
     assert same_text("a\r\nb ", "a\nb")
     assert not same_text("-a\n+b", "b")
+
+
+def test_an_empty_entry_is_unknown():
+    assert opening_text(pr(userContentEdits={"totalCount": 1, "nodes": [None]})) is None
