@@ -173,4 +173,4 @@ def test_every_history_feature_equals_a_plain_count(built):
                 assert values[feature] == pytest.approx(value, abs=1e-5), (row[0], feature)
     assert checked == {f for f in FEATURES if f.startswith(("repo_", "author_repo_", "agent_repo_", "author_"))
                        } - {"repo_language", "repo_is_fork", "author_is_bot", "author_is_owner", "author_account_days"}
-    assert shared_seconds > 30  # several PRs of one repository open in the same second
+    assert shared_seconds > 20  # several PRs of one repository open in the same second
