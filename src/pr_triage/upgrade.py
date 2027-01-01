@@ -36,7 +36,9 @@ from pr_triage.train import (
 
 SETTINGS = ROOT / "models" / "upgrade.json"
 A, B, C, D, RULE = "A history", "B with text facts", "C with embeddings", "D TabICLv2", "Simple rule"
-BUILDS_ON = [(B, A), (C, B), (D, B)]
+B_SMALL = "B on the examples of D"
+BUILDS_ON = [(B, A), (C, B), (D, B), (C, A), (D, A), (D, B_SMALL)]
+MIN_ASKED = 0.99
 WIDE = FEATURES + TEXT_FEATURES
 WIDE_CATEGORIES = CATEGORIES + TEXT_CATEGORIES
 VECTORS = "vector_row"  # the row number in the embedding file
@@ -65,6 +67,29 @@ class WithVectors:
         return self.boosted.score(self.add(frame))
 
 
+def pick(frame: pd.DataFrame, which: str, examples: int) -> np.ndarray:
+    """Row numbers of the examples for the foundation model."""
+    if which == "newest":
+        return np.argsort(frame["opened_at"].to_numpy(), kind="stable")[-examples:]
+    return np.random.default_rng(SEED).choice(len(frame), min(examples, len(frame)), replace=False)
+
+
+class SmallBoosted:
+    """LightGBM that learns only from the examples of the foundation model. Separates the model from the data size."""
+
+    def __init__(self, which: str, examples: int, *boosted: int):
+        self.which, self.examples = which, examples
+        self.boosted = boosted_wide(*boosted)
+
+    def fit(self, frame: pd.DataFrame, label: np.ndarray) -> "SmallBoosted":
+        rows = pick(frame, self.which, self.examples)
+        self.boosted.fit(frame.iloc[rows], label[rows])
+        return self
+
+    def score(self, frame: pd.DataFrame) -> np.ndarray:
+        return self.boosted.score(frame)
+
+
 class Foundation:
     """TabICLv2 reads some PRs with their endings as examples. It does not train."""
 
@@ -78,11 +103,7 @@ class Foundation:
                                 checkpoint_version="tabicl-classifier-v2-20260212.ckpt", batch_size=1)
 
     def fit(self, frame: pd.DataFrame, label: np.ndarray) -> "Foundation":
-        if self.which == "newest":
-            rows = np.argsort(frame["opened_at"].to_numpy(), kind="stable")[-self.examples:]
-        else:
-            size = min(self.examples, len(frame))
-            rows = np.random.default_rng(SEED).choice(len(frame), size, replace=False)
+        rows = pick(frame, self.which, self.examples)
         # Rare words get one shared name, as in LightGBM.
         self.words = {n: set(frame[n].value_counts().loc[lambda c: c >= 100].index) for n in WIDE_CATEGORIES}
         self.model = self.make().fit(self.prepare(frame.iloc[rows]), label[rows])
@@ -115,6 +136,7 @@ OPTIONS = {
     B: (boosted_wide, TREES),
     C: (WithVectors, [(size, *trees) for size in (16, 48) for trees in TREES]),
     D: (Foundation, [("newest", 10000), ("random", 10000)]),
+    B_SMALL: (SmallBoosted, None),  # the same examples as the chosen D
 }
 
 
@@ -134,6 +156,9 @@ def load_all(dates: tuple[str, str, str]) -> tuple[pd.DataFrame, str]:
     facts = facts.merge(pd.DataFrame({"pr_id": ids, VECTORS: np.arange(len(ids))}), on="pr_id", validate="1:1")
     lines = []
     for part, rows in zip(("learn", "check"), split(frame, dates), strict=True):
+        share = rows["pr_id"].isin(asked["pr_id"]).mean()
+        if share < MIN_ASKED:
+            raise SystemExit(f"Stop: GitHub was asked for only {share:.1%} of the PRs. Finish the collection first.")
         known = rows["pr_id"].isin(facts["pr_id"])
         lines.append({"period": part, "PRs": len(rows), "asked": int(rows["pr_id"].isin(asked["pr_id"]).sum()),
                       "known opening": int(known.sum()), "not merged, known": float(rows.loc[known, LABEL].mean()),
@@ -148,6 +173,8 @@ def choose(frame: pd.DataFrame, left_out: str) -> dict:
     y_learn, y_check = learn[LABEL].to_numpy(int), check[LABEL].to_numpy(int)
     settings, scores = {}, {}
     for name, (make, options) in OPTIONS.items():
+        if options is None:
+            options = [(*settings[D]["arguments"], *trees) for trees in TREES]
         best = -1.0
         for arguments in options:
             start = time.time()
@@ -158,6 +185,7 @@ def choose(frame: pd.DataFrame, left_out: str) -> dict:
             if quality > best:
                 best, scores[name] = quality, score
                 settings[name] = {"arguments": list(arguments), "limit": best_limit(y_check, score)[0]}
+        print("chosen", name, json.dumps(settings[name]), flush=True)  # a later failure must not lose this
     rows = {name: measure(y_check, score, settings[name]["limit"]) for name, score in scores.items()}
     write("upgrade_choose.md", [
         "# Choose on October 2025", left_out, f"Learn from {len(learn):,} PRs.", table(rows), trade_off(y_check, scores),
@@ -167,7 +195,7 @@ def choose(frame: pd.DataFrame, left_out: str) -> dict:
 
 
 def draw(label: np.ndarray, groups: np.ndarray, scores: dict[str, np.ndarray], limits: dict[str, float],
-         draws: int = 1000) -> dict[str, dict[str, np.ndarray]]:
+         draws: int = 500) -> dict[str, dict[str, np.ndarray]]:
     """Draw repositories many times. All models see the same draws, so their differences can be compared."""
     rng = np.random.default_rng(SEED)
     _, codes = np.unique(groups, return_inverse=True)
@@ -221,11 +249,14 @@ def final(frame: pd.DataFrame, left_out: str, settings: dict) -> None:
         ranges = [interval(samples[name][key]) for key in ("main", "precision", "recall")]
         lines.append(f"| {name} | " + " | ".join(f"{low:.1%} to {high:.1%}" for low, high in ranges) + " |")
     parts.append("## 95% ranges\n\n" + "\n".join(lines))
-    pairs = [pair for pair in BUILDS_ON if pair[0] in scores] + [(name, RULE) for name in scores if name != RULE]
-    parts.append("## Decision rule\n\n" + comparison(samples, results, pairs))
+    pairs = [pair for pair in BUILDS_ON if set(pair) <= set(scores)] + [(name, RULE) for name in scores if name != RULE]
+    parts.append("## Decision rule\n\n" + comparison(samples, results, pairs) + "\n\nThe ranges come from drawing the test "
+                 "repositories again. They do not cover a new training run.")
     unseen = ~test["repo_id"].isin(learn["repo_id"]).to_numpy()
+    largest = test["repo_id"].value_counts().index[:10]
     groups = {"repositories in the training data": ~unseen, "repositories not in the training data": unseen,
-              "repositories without an earlier agent PR": (test["repo_opened"] == 0).to_numpy()}
+              "repositories without an earlier agent PR": (test["repo_opened"] == 0).to_numpy(),
+              "without the 10 largest repositories": ~test["repo_id"].isin(largest).to_numpy()}
     groups |= {f"agent {a}": (test["agent"] == a).to_numpy() for a in sorted(test["agent"].unique())}
     for name in scores:
         rows = {g: measure(label[mask], scores[name][mask], limits[name]) for g, mask in groups.items() if mask.any()}

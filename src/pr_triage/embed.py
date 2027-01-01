@@ -1,4 +1,5 @@
 """Turn the title and the text at opening into numbers with a small open model. It runs on a laptop without a GPU."""
+import hashlib
 import os
 import pathlib
 
@@ -8,8 +9,9 @@ import numpy as np
 from pr_triage.settings import ROOT
 
 MODEL = "sentence-transformers/all-MiniLM-L6-v2"
-CHARACTERS = 1500  # the model reads about 256 word pieces, so more text has no effect
-FOLDER = ROOT / "data" / "embeddings"
+CHARACTERS = 1500  # the model reads only the start of a text
+# Another model or another length gets another folder, so old and new numbers cannot mix.
+FOLDER = ROOT / "data" / "embeddings" / hashlib.sha256(f"{MODEL} {CHARACTERS}".encode()).hexdigest()[:12]
 
 
 def model_input(title: str, body: str) -> str:

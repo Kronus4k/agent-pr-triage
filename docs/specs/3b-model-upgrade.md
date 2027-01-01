@@ -39,6 +39,10 @@ Time split, metric and ranges stay as in [spec 3](3-first-model.md).
 - TabICLv2 has a BSD license, runs without a login and works on a CPU. TabPFN-3 has a [non-commercial license](https://docs.priorlabs.ai/models), so it is not used.
 - The settings are committed first. Then one final test runs on January 2026.
 
+**D uses fewer PRs.** TabICLv2 reads at most 10,000 examples here, because it must run on a free CPU. The report therefore also shows "B on the examples of D": LightGBM that learns from the same 10,000 PRs. It explains the result and is not a candidate.
+
+The run stops when GitHub was asked for less than 99% of the PRs.
+
 ## 4. Decision rule
 
 A step stays only when its main metric on the final test is higher than the step it builds on (B against A, C against B, D against B). The 95% range of the difference must also be above zero. The best model replaces the simple rule only when it passes the same check against the simple rule.

@@ -52,7 +52,9 @@ def frame(monkeypatch, tmp_path):
 
 def test_both_steps_run(frame, tmp_path):
     settings = upgrade.choose(pd.concat(split(frame, CHOOSE)), "left out")
-    assert list(settings) == [upgrade.RULE, upgrade.A, upgrade.B, upgrade.C, upgrade.D]
+    assert list(settings) == [upgrade.RULE, upgrade.A, upgrade.B, upgrade.C, upgrade.D,
+                              upgrade.B_SMALL]
+    assert settings[upgrade.B_SMALL]["arguments"][:2] == settings[upgrade.D]["arguments"]
     upgrade.final(pd.concat(split(frame, TEST)), "left out", settings)
     report = (tmp_path / "out" / "upgrade.md").read_text()
     assert "nan" not in report
@@ -75,7 +77,16 @@ def test_the_newest_examples_are_used(frame):
     model = FakeFoundation("newest", 300)
     seen = []
     model.prepare = lambda rows: seen.append(rows) or rows
-    model.fit(learn.sample(frac=1, random_state=1), learn[LABEL].to_numpy())
+    labels = []
+
+    class Model:
+        def fit(self, data, label):
+            labels.extend(label)
+
+    model.make = Model
+    mixed = learn.sample(frac=1, random_state=1)
+    model.fit(mixed, mixed[LABEL].to_numpy())
+    assert labels == seen[0][LABEL].tolist()  # each example keeps its own ending
     assert seen[0]["opened_at"].min() >= learn["opened_at"].sort_values().iloc[-300]
 
 
@@ -110,7 +121,7 @@ def test_load_keeps_only_known_openings(monkeypatch, tmp_path):
     frame = invent(2000)[["repo_id", "opened_at", LABEL, *FEATURES]].assign(pr_id=np.arange(2000) + 1)
     monkeypatch.setattr(upgrade, "load", lambda: frame)
     database = tmp_path / "x.duckdb"
-    make_database(database, [(int(i), "found" if i % 3 else "not found", "t", "b") for i in frame["pr_id"]])
+    make_database(database, [(int(i), "found" if i % 3 else "not found", "t" * int(i), "") for i in frame["pr_id"]])
     with duckdb.connect(str(database)) as con:
         columns = ", ".join("'fix' title_kind" if n in TEXT_CATEGORIES else f"1 {n}" for n in TEXT_FEATURES)
         con.execute(f"""CREATE SCHEMA features; CREATE TABLE features.pr_text_features AS SELECT pr_id, {columns}
@@ -122,5 +133,23 @@ def test_load_keeps_only_known_openings(monkeypatch, tmp_path):
     assert (result["pr_id"] % 3 != 0).all()
     assert result["opened_at"].max() < pd.Timestamp(CHOOSE[2])
     assert "left out" in left_out
+    # The fake model returns the text length, which is the PR number and a line end.
+    numbers = upgrade.WithVectors.vectors[result[upgrade.VECTORS]][:, 0]
+    assert (numbers == (result["pr_id"] + 1).to_numpy(np.float16)).all()
     assert set(upgrade.WIDE) <= set(result)
     assert set(upgrade.WIDE_CATEGORIES) == {*CATEGORIES, "title_kind"}
+
+
+def test_an_unfinished_collection_stops_the_run(monkeypatch, tmp_path):
+    frame = invent(2000)[["repo_id", "opened_at", LABEL, *FEATURES]].assign(pr_id=np.arange(2000) + 1)
+    monkeypatch.setattr(upgrade, "load", lambda: frame)
+    database = tmp_path / "x.duckdb"
+    make_database(database, [(int(i), "found", "t", "b") for i in frame["pr_id"] if i % 20])
+    with duckdb.connect(str(database)) as con:
+        columns = ", ".join("'fix' title_kind" if n in TEXT_CATEGORIES else f"1 {n}" for n in TEXT_FEATURES)
+        con.execute(f"CREATE SCHEMA features; CREATE TABLE features.pr_text_features AS SELECT pr_id, {columns} FROM raw.opening_text")
+    monkeypatch.setenv("PR_TRIAGE_DUCKDB", str(database))
+    monkeypatch.setattr(embed, "FOLDER", tmp_path / "e")
+    embed.embed(str(database), tmp_path / "e", FakeModel())
+    with pytest.raises(SystemExit, match="Finish the collection"):
+        upgrade.load_all(CHOOSE)
