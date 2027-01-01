@@ -1,1 +1,20 @@
 # agent-pr-triage
+
+AI agents open pull requests (PRs) faster than people can review them. This project scores each new PR from an AI agent when it opens, so reviewers know which ones to check first.
+
+**Status: in progress.** The data check is done. No model is published yet.
+
+- Question: will this PR still be without a merge 60 days after it opened?
+- The score never closes, blocks or hides a PR.
+- [Data check](docs/data_check.md): which data is used and which fields would leak the answer.
+
+## Run the checks
+
+```
+uv sync --all-extras
+uv run pytest
+```
+
+## Data credit
+
+The history comes from the [AIDev dataset](https://huggingface.co/datasets/hao-li/AIDev) by Hao Li, Haoxiang Zhang and Ahmed E. Hassan, license [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Papers: [The Rise of AI Teammates in Software Engineering 3.0](https://arxiv.org/abs/2507.15003) and [AIDev: Studying AI Coding Agents on GitHub](https://arxiv.org/abs/2602.09185). This project selects rows, adds a label and builds features from it.
