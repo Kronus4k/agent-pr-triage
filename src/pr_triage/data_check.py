@@ -1,13 +1,15 @@
 """Milestone 0: measure the dataset before any model is built.
 
-Writes out/data_check.md. The report holds counts and shares only, no names.
+Writes out/data_check.md and keeps the dataset card next to it. The report holds counts and shares only, no names.
 """
 import pathlib
+import shutil
 
 import duckdb
+from huggingface_hub import hf_hub_download
 
 from pr_triage.dataset import connect
-from pr_triage.settings import DATASET_CUTOFF, LABEL_WINDOW_DAYS
+from pr_triage.settings import DATASET_CUTOFF, LABEL_WINDOW_DAYS, RELEASE, REVISION
 
 SOURCES = {"pull_request": "repositories with more than 100 stars", "all_pull_request": "all repositories"}
 
@@ -85,6 +87,7 @@ def main() -> None:
 
     out = pathlib.Path("out")
     out.mkdir(exist_ok=True)
+    shutil.copy(hf_hub_download(RELEASE, "README.md", repo_type="dataset", revision=REVISION), out / "dataset_card.md")
     (out / "data_check.md").write_text("\n".join(parts))
     print("\n".join(parts))
 
