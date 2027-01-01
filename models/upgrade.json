@@ -1,0 +1,8 @@
+{
+ "Simple rule": {"arguments": [], "limit": 0.6555309953858386},
+ "A history": {"arguments": [15, 400, 300], "limit": 0.751350174333782},
+ "B with text facts": {"arguments": [63, 400, 300], "limit": 0.7805655113819181},
+ "C with embeddings": {"arguments": [48, 15, 50, 600], "limit": 0.7292051515799103},
+ "D TabICLv2": {"arguments": ["random", 10000], "limit": 0.8498603105545044},
+ "B on the examples of D": {"arguments": ["random", 10000, 63, 400, 300], "limit": 0.7726982553575337}
+}
