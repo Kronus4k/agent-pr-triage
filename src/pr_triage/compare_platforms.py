@@ -32,13 +32,20 @@ def differences(con: duckdb.DuckDBPyConnection, here: str, there: str) -> dict[s
     return dict(zip(["rows on one side only", *types], values, strict=True))
 
 
+def compare(ours, theirs) -> dict[str, int]:
+    """Use a new connection for each table. An unread result would block the next one."""
+    with duckdb.connect() as con:
+        con.execute("SET TimeZone='UTC'")
+        con.register("here", ours)
+        con.register("there", theirs)
+        return differences(con, "here", "there")
+
+
 def main() -> None:
     snow = connect()
     check_guard(snow)
     cursor = snow.cursor()
     local = duckdb.connect(os.environ.get("PR_TRIAGE_DUCKDB", str(ROOT / "data" / "pr_triage.duckdb")), read_only=True)
-    con = duckdb.connect()
-    con.execute("SET TimeZone='UTC'")
     wrong = 0
     print("\n| table | rows in DuckDB | rows in Snowflake | columns | values that differ |\n| --- | --- | --- | --- | --- |")
     for schema, name in [("raw", t) for t in RAW] + [("features", t) for t in TABLES]:
@@ -46,9 +53,8 @@ def main() -> None:
         there = cursor.execute(f"SELECT COUNT(*) FROM {schema}.{name}").fetchone()[0]
         found: dict[str, int] = {}
         if schema == "features":
-            con.register("here", local.execute(f"SELECT * FROM {schema}.{name}").to_arrow_table())
-            con.register("there", cursor.execute(f"SELECT * FROM {schema}.{name}").fetch_arrow_all())
-            found = differences(con, "here", "there")
+            ours = local.sql(f"SELECT * FROM {schema}.{name}").to_arrow_table()
+            found = compare(ours, cursor.execute(f"SELECT * FROM {schema}.{name}").fetch_arrow_all())
         wrong += sum(found.values()) + (rows != there)
         print(f"| {schema}.{name} | {rows:,} | {there:,} | {len(found) - 1 if found else 'count only'} "
               f"| { {k: v for k, v in found.items() if v} or 'none' } |")

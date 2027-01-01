@@ -13,3 +13,5 @@ A second review with fresh context read the branch before its first run on Snowf
 | The role may not see which limit the warehouse has | The job then stops before it uses credits. The first run shows it |
 
 **Open:** nothing.
+
+**First run:** the features were equal. The comparison itself stopped at the second table, because it used one DuckDB connection for both. Each table now has its own connection. This small correction was checked with a local run and a test.

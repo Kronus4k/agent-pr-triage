@@ -1,7 +1,7 @@
 import duckdb
 import pytest
 
-from pr_triage.compare_platforms import differences
+from pr_triage.compare_platforms import compare, differences
 from pr_triage.load_texts import check_not_fewer, export
 from pr_triage.opening_text import save
 
@@ -54,3 +54,11 @@ def test_the_same_pr_twice_stops_the_export(tmp_path):
     save(tmp_path / "in", [(1, "found", "t", "b", False)])
     with pytest.raises(SystemExit):
         export(tmp_path / "in", tmp_path / "again")
+
+
+def test_two_tables_after_each_other():
+    con = duckdb.connect()
+    for name in ("a", "b"):
+        con.execute(f"CREATE TABLE {name} AS SELECT 1 pr_id, TIMESTAMP '2025-01-01' opened_at")
+        found = compare(con.sql(f"SELECT * FROM {name}").to_arrow_table(), con.sql(f"SELECT * FROM {name}").to_arrow_table())
+        assert sum(found.values()) == 0
