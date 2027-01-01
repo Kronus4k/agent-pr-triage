@@ -1,0 +1,86 @@
+"""Check if GitHub still knows a PR as it was at opening. Read only. Prints shares per agent, no titles or names."""
+import json
+from collections import Counter
+from datetime import datetime, timedelta
+
+from pr_triage.dataset import connect
+from pr_triage.edit_check import graphql
+
+PER_AGENT = 200
+BATCH = 10
+FIELDS = """createdAt title body
+ userContentEdits(last: 1) { totalCount nodes { editedAt diff } }
+ renames: timelineItems(itemTypes: [RENAMED_TITLE_EVENT], first: 1) {
+   totalCount nodes { ... on RenamedTitleEvent { createdAt previousTitle } } }
+ pushes: timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT], first: 1) { totalCount }
+ commits(first: 50) { totalCount nodes { commit { committedDate additions deletions } } }"""
+
+
+def moment(text: str) -> datetime:
+    return datetime.fromisoformat(text)
+
+
+def opening_title(pr: dict) -> str | None:
+    renames = pr["renames"]
+    return renames["nodes"][0].get("previousTitle") if renames["totalCount"] else pr["title"]
+
+
+def opening_text(pr: dict) -> str | None:
+    """The API lists the newest edit first, so the last entry is the oldest version."""
+    edits = pr["userContentEdits"] or {"totalCount": 0, "nodes": []}
+    if not edits["totalCount"]:
+        return pr["body"]
+    oldest = edits["nodes"][-1]
+    if moment(oldest["editedAt"]) <= moment(pr["createdAt"]) + timedelta(minutes=1):
+        return oldest["diff"]
+    return None
+
+
+def opening_lines(pr: dict) -> int | None:
+    """Changed lines in the commits that existed at opening. None when the first commits are not known."""
+    commits = pr["commits"]
+    if pr["pushes"]["totalCount"] or commits["totalCount"] > len(commits["nodes"]):
+        return None
+    early = [c["commit"] for c in commits["nodes"] if moment(c["commit"]["committedDate"]) <= moment(pr["createdAt"])]
+    return sum(c["additions"] + c["deletions"] for c in early) if early else None
+
+
+def main() -> None:
+    con = connect("pull_request")
+    rows = con.execute(f"""SELECT agent, split_part(repo_url, '/repos/', 2), number,
+        merged_at IS NULL OR merged_at::TIMESTAMPTZ > created_at::TIMESTAMPTZ + INTERVAL 60 DAY
+        FROM pull_request_file WHERE created_at::TIMESTAMPTZ <= TIMESTAMPTZ '2026-01-31 00:00+00'
+        QUALIFY row_number() OVER (PARTITION BY agent ORDER BY hash(id + 1)) <= {PER_AGENT}""").fetchall()
+    con.execute("""CREATE TABLE answers(agent VARCHAR, not_merged BOOL, title BOOL, body BOOL, lines BOOL)""")
+    problems: Counter = Counter()
+    cost = 0
+    for start in range(0, len(rows), BATCH):
+        batch = rows[start:start + BATCH]
+        parts = ["rateLimit { cost remaining }"]
+        for i, (_, repo, number, _) in enumerate(batch):
+            owner, name = (json.dumps(part) for part in repo.split("/"))
+            parts.append(f"p{i}: repository(owner: {owner}, name: {name}) "
+                         f"{{ pullRequest(number: {number}) {{ {FIELDS} }} }}")
+        answer = graphql("query {" + "\n".join(parts) + "}")
+        problems.update(e.get("type", "UNKNOWN") for e in answer.get("errors", []))
+        data = answer.get("data") or {}
+        cost += (data.get("rateLimit") or {}).get("cost", 0)
+        for i, (agent, _, _, not_merged) in enumerate(batch):
+            pr = (data.get(f"p{i}") or {}).get("pullRequest")
+            if not pr:
+                problems["pull requests without an answer"] += 1
+                continue
+            con.execute("INSERT INTO answers VALUES (?,?,?,?,?)", [
+                agent, not_merged, opening_title(pr) is not None, opening_text(pr) is not None,
+                opening_lines(pr) is not None])
+    print("asked", len(rows), dict(problems), "API cost", cost)
+    for part in ("title", "body", "lines"):
+        print(f"\n{part}: share with a known first version")
+        con.sql(f"""SELECT agent, count(*) n, round(avg({part}::INT), 3) known,
+            round(avg(not_merged::INT) FILTER ({part}), 3) not_merged_if_known,
+            round(avg(not_merged::INT) FILTER (NOT {part}), 3) not_merged_if_unknown
+            FROM answers GROUP BY ROLLUP(agent) ORDER BY agent NULLS LAST""").show(max_width=200)
+
+
+if __name__ == "__main__":
+    main()
