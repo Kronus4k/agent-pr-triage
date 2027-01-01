@@ -16,6 +16,8 @@
 | At most 2 repositories for each owner | More variety |
 | From the repositories that pass: 100 by chance, with a fixed seed | No choice by result. The share of merged PRs is not used |
 
+**Result:** 538 repositories pass the rules. The 100 in the list had 6,259 agent PRs in February and March 2026, about 106 per day.
+
 **Limits:** the data ends in March 2026. Some repositories can be inactive, renamed or archived today. The first live run must check that.
 
 The live job only reads. It never writes to these repositories.
