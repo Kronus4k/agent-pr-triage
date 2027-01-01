@@ -34,6 +34,7 @@ FIELDS = """createdAt title body isDraft
 PERIODS = {
     "choose": "opened < '2025-08-02' OR (opened >= '2025-10-01' AND opened < '2025-11-02')",
     "rest": "(opened >= '2025-08-02' AND opened < '2025-10-01') OR (opened >= '2026-01-01' AND opened < '2026-01-31')",
+    "late2025": "opened >= '2025-11-02' AND opened < '2026-01-01'",
 }
 
 

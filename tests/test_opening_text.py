@@ -120,3 +120,11 @@ def test_the_report_shows_no_ending_from_the_test_period(tmp_path, capfd):
         assert con.execute("SELECT not_merged FROM wanted ORDER BY pr_id").fetchall() == [(None,), (True,)]
         ot.report(con, tmp_path)
         ot.report(con, tmp_path / "empty")
+
+
+def test_the_periods_cover_each_day_once():
+    con = duckdb.connect()
+    con.execute("""CREATE TABLE days AS SELECT unnest(generate_series(TIMESTAMP '2025-01-01', TIMESTAMP '2026-01-30 12:00',
+        INTERVAL 12 HOUR)) opened""")
+    parts = " + ".join(f"({rule})::INT" for rule in ot.PERIODS.values())
+    assert con.execute(f"SELECT min({parts}), max({parts}) FROM days").fetchone() == (1, 1)
