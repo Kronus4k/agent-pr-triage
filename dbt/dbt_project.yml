@@ -7,6 +7,19 @@ macro-paths: ["macros"]
 test-paths: ["tests"]
 target-path: "target"
 
+flags:
+  send_anonymous_usage_stats: false
+
+models:
+  pr_triage:
+    +materialized: table
+    staging:
+      +schema: staging
+    intermediate:
+      +schema: intermediate
+    features:
+      +schema: features
+
 vars:
   # The one place for the label settings. Python reads this file too.
   # A PR counts as not merged when it has no merge within this many days after opening.

@@ -1,0 +1,26 @@
+name: full-features
+# Builds and tests the features on the full dataset in DuckDB. Uses no secret and no Snowflake.
+on:
+  push:
+    paths:
+      - dbt/**
+      - src/pr_triage/build_local.py
+      - .github/workflows/full-features.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9
+      - run: uv sync --locked --extra dbt
+      - run: uv run --no-sync python -m pr_triage.build_local
+      - run: uv run --no-sync dbt build --project-dir dbt --profiles-dir dbt
+        env:
+          PR_TRIAGE_DUCKDB: ${{ github.workspace }}/data/pr_triage.duckdb
+      - run: uv run --no-sync python -m pr_triage.describe_features

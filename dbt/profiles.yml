@@ -1,0 +1,23 @@
+# No password and no key. Snowflake uses the short-lived GitHub token.
+pr_triage:
+  target: local
+  outputs:
+    local:
+      type: duckdb
+      path: "{{ env_var('PR_TRIAGE_DUCKDB', '../data/pr_triage.duckdb') }}"
+      schema: main
+      threads: 2
+      settings:
+        TimeZone: UTC
+    snowflake:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT', 'not-set') }}"
+      authenticator: workload_identity
+      workload_identity_provider: OIDC
+      token: "{{ env_var('SNOWFLAKE_TOKEN', 'not-set') }}"
+      role: PR_TRIAGE_ROLE
+      warehouse: PR_TRIAGE_WH
+      database: PR_TRIAGE_DB
+      schema: MAIN
+      threads: 4
+      query_tag: pr-triage

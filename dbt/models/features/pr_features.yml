@@ -1,0 +1,70 @@
+version: 2
+# Each feature needs the field known_at_opening. Training reads the feature list from this file,
+# so a column without a reason can never enter a model.
+models:
+  - name: int_labels
+    columns:
+      - name: is_not_merged
+        description: 1 when the PR has no merge within the label window, 0 when it has one, empty when not known yet.
+        data_tests: [{accepted_values: {arguments: {values: [0, 1], quote: false}}}]
+  - name: pr_features
+    columns:
+      - {name: pr_id, data_tests: [unique, not_null]}
+      - {name: repo_id, data_tests: [not_null]}
+      - {name: opened_at, data_tests: [not_null]}
+      - name: agent
+        config: {meta: {known_at_opening: "The dataset finds most agents by branch or bot account. Claude_Code is found by its text line, so it has a small risk."}}
+      - name: pr_number
+        config: {meta: {known_at_opening: "GitHub gives the number at opening."}}
+      - name: opened_hour_utc
+        config: {meta: {known_at_opening: "Part of the opening time."}}
+      - name: opened_weekday
+        config: {meta: {known_at_opening: "Part of the opening time. 0 is Monday."}}
+      - name: author_is_bot
+        config: {meta: {known_at_opening: "The author is fixed at opening."}}
+      - name: author_is_owner
+        config: {meta: {known_at_opening: "The author and the repository owner are fixed at opening. A later rename is a small risk."}}
+      - name: author_account_days
+        config: {meta: {known_at_opening: "The account date never changes. Empty for bots."}}
+      - name: repo_language
+        config: {meta: {known_at_opening: "Read at the collection date. The main language of a repository rarely changes, so the risk is small."}}
+      - name: repo_is_fork
+        config: {meta: {known_at_opening: "Set when the repository is created."}}
+      - name: repo_opened
+        config: {meta: {known_at_opening: "Counts agent PRs that opened before this one."}}
+      - name: repo_still_open
+        config: {meta: {known_at_opening: "Earlier agent PRs without an ending before this opening."}}
+      - name: repo_merged_share
+        config: {meta: {known_at_opening: "Uses only endings before this opening. Empty when there are none."}}
+      - name: repo_opened_30d
+        config: {meta: {known_at_opening: "Counts openings in the 30 days before this one."}}
+      - name: repo_merged_share_30d
+        config: {meta: {known_at_opening: "Uses only endings in the 30 days before this opening."}}
+      - name: repo_log_hours_to_merge
+        config: {meta: {known_at_opening: "Average of ln(1 + hours) over merges before this opening."}}
+      - name: repo_days_since_first
+        config: {meta: {known_at_opening: "Time since the first agent PR, which opened earlier."}}
+      - name: repo_days_since_last
+        config: {meta: {known_at_opening: "Time since the last agent PR, which opened earlier."}}
+      - name: author_opened
+        config: {meta: {known_at_opening: "Counts PRs of this author in all repositories that opened before this one. Empty for bots."}}
+      - name: author_still_open
+        config: {meta: {known_at_opening: "Earlier PRs of this author without an ending before this opening."}}
+      - name: author_merged_share
+        config: {meta: {known_at_opening: "Uses only endings before this opening."}}
+      - name: author_opened_30d
+        config: {meta: {known_at_opening: "Counts openings in the 30 days before this one."}}
+      - name: author_merged_share_30d
+        config: {meta: {known_at_opening: "Uses only endings in the 30 days before this opening."}}
+      - name: author_repo_opened
+        config: {meta: {known_at_opening: "Counts PRs of this author in this repository that opened before this one."}}
+      - name: author_repo_still_open
+        config: {meta: {known_at_opening: "Earlier PRs of this author here without an ending before this opening."}}
+      - name: author_repo_merged_share
+        config: {meta: {known_at_opening: "Uses only endings before this opening."}}
+      - name: author_repo_days_since_last
+        config: {meta: {known_at_opening: "Time since the last PR of this author here, which opened earlier."}}
+      - name: agent_repo_opened
+        config: {meta: {known_at_opening: "Counts PRs of this agent in this repository that opened before this one."}}
+      - name: agent_repo_merged_share
+        config: {meta: {known_at_opening: "Uses only endings before this opening."}}

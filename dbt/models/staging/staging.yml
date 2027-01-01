@@ -1,0 +1,22 @@
+version: 2
+sources:
+  - name: raw
+    schema: raw
+    description: AIDev v5 by Hao Li, Haoxiang Zhang and Ahmed E. Hassan, CC BY 4.0.
+    tables:
+      - name: pull_request
+        columns: [{name: id, data_tests: [unique, not_null]}]
+      - name: all_pull_request
+        columns:
+          - {name: id, data_tests: [unique, not_null]}
+          - {name: created_at, data_tests: [not_null]}
+      - name: repository
+        columns: [{name: id, data_tests: [unique, not_null]}]
+      - name: all_user
+models:
+  - name: stg_pull_requests
+    columns:
+      - {name: pr_id, data_tests: [unique, not_null]}
+      - {name: opened_at, data_tests: [not_null]}
+  - name: stg_users
+    columns: [{name: author_id, data_tests: [unique]}]
