@@ -45,6 +45,8 @@ def opening_lines(pr: dict) -> int | None:
     commits = pr["commits"]
     if pr["pushes"]["filteredCount"] or commits["totalCount"] > len(commits["nodes"]):
         return None
+    if not all(c and c["commit"] for c in commits["nodes"]):  # a partial answer
+        return None
     early = [c["commit"] for c in commits["nodes"] if moment(c["commit"]["committedDate"]) <= moment(pr["createdAt"])]
     return sum(c["additions"] + c["deletions"] for c in early) if early else None
 

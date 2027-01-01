@@ -41,6 +41,7 @@ def test_unknown_first_commits_give_nothing():
     too_many = {"totalCount": 80, "nodes": [commit("2025-10-01T09:00:00Z", 5)]}
     assert opening_lines(pr(commits=later)) is None
     assert opening_lines(pr(commits=too_many)) is None
+    assert opening_lines(pr(commits={"totalCount": 1, "nodes": [None]})) is None
     assert opening_lines(pr(pushes={"filteredCount": 1})) is None
 
 
