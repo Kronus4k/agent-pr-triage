@@ -25,9 +25,21 @@ def build(database: pathlib.Path, files: dict[str, str]) -> None:
             print(f"raw.{table}: {con.execute(f'SELECT count(*) FROM raw.{table}').fetchone()[0]:,} rows")
 
 
+def add_opening_texts(database: pathlib.Path, folder: pathlib.Path = ROOT / "data" / "opening") -> None:
+    """The texts come from the GitHub API and not from the dataset. Without them the table is empty."""
+    found = any(folder.glob("part-*.parquet"))
+    with duckdb.connect(str(database)) as con:
+        con.execute("""CREATE OR REPLACE TABLE raw.opening_text(pr_id BIGINT, status VARCHAR, title VARCHAR,
+            body VARCHAR, is_draft BOOLEAN)""")
+        if found:
+            con.execute(f"INSERT INTO raw.opening_text BY NAME FROM '{folder}/part-*.parquet'")
+        print(f"raw.opening_text: {con.execute('SELECT count(*) FROM raw.opening_text').fetchone()[0]:,} rows")
+
+
 def main() -> None:
     database = pathlib.Path(os.environ.get("PR_TRIAGE_DUCKDB", ROOT / "data" / "pr_triage.duckdb"))
     build(database, {table: download(table) for table in RAW})
+    add_opening_texts(database)
 
 
 if __name__ == "__main__":

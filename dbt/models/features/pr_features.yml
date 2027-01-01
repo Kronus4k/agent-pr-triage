@@ -70,3 +70,55 @@ models:
         config: {meta: {known_at_opening: "Counts PRs of this agent in this repository that opened before this one."}}
       - name: agent_repo_merged_share
         config: {meta: {known_at_opening: "Uses only endings before this opening."}}
+  - name: pr_text_features
+    description: Facts from the title, the text and the draft state at opening. Only PRs with a known opening state.
+    columns:
+      - {name: pr_id, data_tests: [unique, not_null]}
+      - name: opened_as_draft
+        data_tests: [not_null]
+        config: {meta: {known_at_opening: "The draft state before the first draft event."}}
+      - name: title_kind
+        data_tests: [not_null]
+        config: {meta: {known_at_opening: "Read from the first title, for example feat or fix."}}
+      - name: title_length
+        data_tests: [not_null]
+        config: {meta: {known_at_opening: "Characters in the first title."}}
+      - name: title_says_unfinished
+        data_tests: [not_null]
+        config: {meta: {known_at_opening: "The first title starts with a word like WIP."}}
+      - name: title_is_version_update
+        data_tests: [not_null]
+        config: {meta: {known_at_opening: "The first title names a version update of a dependency."}}
+      - name: title_has_ticket
+        data_tests: [not_null]
+        config: {meta: {known_at_opening: "The first title has a ticket or issue number."}}
+      - name: text_length
+        data_tests: [not_null]
+        config: {meta: {known_at_opening: "Characters in the first text."}}
+      - name: text_headings
+        data_tests: [not_null]
+        config: {meta: {known_at_opening: "Headings in the first text."}}
+      - name: text_open_tasks
+        data_tests: [not_null]
+        config: {meta: {known_at_opening: "Open checkboxes in the first text."}}
+      - name: text_done_tasks
+        data_tests: [not_null]
+        config: {meta: {known_at_opening: "Ticked checkboxes in the first text."}}
+      - name: text_code_marks
+        data_tests: [not_null]
+        config: {meta: {known_at_opening: "Code block marks in the first text."}}
+      - name: text_links
+        data_tests: [not_null]
+        config: {meta: {known_at_opening: "Links in the first text."}}
+      - name: text_closes_issue
+        data_tests: [not_null]
+        config: {meta: {known_at_opening: "The first text says that it closes an issue."}}
+      - name: text_names_tests
+        data_tests: [not_null]
+        config: {meta: {known_at_opening: "The first text has the word test."}}
+      - name: text_has_image
+        data_tests: [not_null]
+        config: {meta: {known_at_opening: "The first text has an image."}}
+      - name: text_names_breaking_change
+        data_tests: [not_null]
+        config: {meta: {known_at_opening: "The first text has the words breaking change."}}

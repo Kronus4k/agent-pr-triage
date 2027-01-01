@@ -10,8 +10,8 @@ from datetime import datetime, timedelta
 import duckdb
 import pytest
 
-from pr_triage.build_local import build
-from pr_triage.features import FEATURES
+from pr_triage.build_local import add_opening_texts, build
+from pr_triage.features import FEATURES, TEXT_FEATURES
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 START = datetime(2025, 9, 1)
@@ -43,6 +43,23 @@ def invent_prs():
     return rows
 
 
+# Title, text, draft, then the facts that must come out. All other facts must be 0 or "none".
+TEXTS = [
+    ("feat(api)!: add login", "## Why\nFixes #12\n\n### Tests\n- [x] unit test\n- [ ] docs\n* [X] lint", False,
+     {"title_kind": "feat", "text_headings": 2, "text_open_tasks": 1, "text_done_tasks": 2, "text_closes_issue": 1,
+      "text_names_tests": 1}),
+    ("[WIP] Add login", "I am starting on this.", True, {"opened_as_draft": 1, "title_says_unfinished": 1}),
+    ("Bump lodash from 4.1 to 4.2", "See https://a.b/c and http://d.e\n```js\nx\n```", False,
+     {"title_is_version_update": 1, "text_links": 2, "text_code_marks": 2}),
+    ("ABC-12 Fixture for the latest draft", "Breaking change. ![image](x) latest, prefixes #3", False,
+     {"title_has_ticket": 1, "text_names_breaking_change": 1, "text_has_image": 1}),
+    ("bugfix: crash", "", False, {"title_kind": "fix"}),
+    ("Wipe the cache", "Resolves: owner/repo#7", False, {"text_closes_issue": 1}),
+    ("Fix #7", "closes https://github.com/a/b/issues/7", False,
+     {"title_has_ticket": 1, "text_closes_issue": 1, "text_links": 1}),
+]
+
+
 def run_dbt(folder, rows):
     folder.mkdir()
     con = duckdb.connect()
@@ -62,13 +79,28 @@ def run_dbt(folder, rows):
         con.execute(f"COPY ({query}) TO '{files[table]}' (FORMAT parquet)")
     database = folder / "test.duckdb"
     build(database, files)
+    (folder / "opening").mkdir()
+    con.execute("CREATE TABLE o(pr_id BIGINT, status VARCHAR, title VARCHAR, body VARCHAR, is_draft BOOLEAN)")
+    con.executemany("INSERT INTO o VALUES (?,'found',?,?,?)", [[i + 1, *t[:3]] for i, t in enumerate(TEXTS)])
+    con.execute("INSERT INTO o(pr_id, status) VALUES (900, 'not found')")
+    con.execute(f"COPY o TO '{folder}/opening/part-1.parquet' (FORMAT parquet)")
+    add_opening_texts(database, folder / "opening")
     subprocess.run([pathlib.Path(sys.executable).parent / "dbt", "build", "--project-dir", ROOT / "dbt",
                     "--profiles-dir", ROOT / "dbt", "--target-path", folder / "target", "--log-path", folder],
                    env=os.environ | {"PR_TRIAGE_DUCKDB": str(database)}, check=True)
     with duckdb.connect(str(database), read_only=True) as result:
         columns = ", ".join(FEATURES)
+        facts = result.execute(f"SELECT pr_id, {', '.join(TEXT_FEATURES)} FROM features.pr_text_features").fetchall()
+        check_texts({row[0]: dict(zip(TEXT_FEATURES, row[1:], strict=True)) for row in facts})
         return {row[0]: row[1:] for row in result.execute(
             f"SELECT pr_id, opened_at, is_not_merged, {columns} FROM features.pr_features").fetchall()}
+
+
+def check_texts(facts):
+    assert set(facts) == set(range(1, len(TEXTS) + 1))  # a PR without a known opening has no row
+    for i, (title, body, _, expected) in enumerate(TEXTS):
+        empty = dict.fromkeys(TEXT_FEATURES, 0) | {"title_kind": "none"}
+        assert facts[i + 1] == empty | {"title_length": len(title), "text_length": len(body)} | expected, title
 
 
 @pytest.fixture(scope="module")
@@ -119,7 +151,9 @@ def test_every_feature_has_a_reason():
     from pr_triage.features import feature_reasons
 
     assert len(FEATURES) == 28
-    assert all(len(reason) > 20 for reason in feature_reasons().values())
+    assert len(TEXT_FEATURES) == 16
+    for model in ("pr_features", "pr_text_features"):
+        assert all(len(reason) > 20 for reason in feature_reasons(model).values())
 
 
 GROUPS = {"repo": lambda r: r[9], "author": lambda r: r[3], "author_repo": lambda r: (r[3], r[9]),

@@ -13,6 +13,11 @@ sources:
       - name: repository
         columns: [{name: id, data_tests: [unique, not_null]}]
       - name: all_user
+      - name: opening_text
+        description: Title, text and draft state at opening, read from the GitHub API. Empty when they were not collected.
+        columns:
+          - {name: pr_id, data_tests: [unique, not_null]}
+          - {name: status, data_tests: [not_null]}
 models:
   - name: stg_pull_requests
     columns:
