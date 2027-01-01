@@ -1,0 +1,45 @@
+name: opening-text
+# Collects the first title and text of old PRs from the GitHub API. Read only. Uses no secret and no Snowflake.
+# The texts stay in the workflow cache and are not published. A branch asks for a small sample only.
+on:
+  push:
+    paths:
+      - src/pr_triage/opening_text.py
+      - .github/workflows/opening-text.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: opening-text
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      LIMIT: ${{ github.ref == 'refs/heads/main' && '1000000' || '2000' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9
+      - run: uv sync --locked
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: data/opening
+          key: opening-text-${{ github.run_id }}-rest
+          restore-keys: opening-text-
+      - name: Learning period and October
+        run: uv run --no-sync python -m pr_triage.opening_text choose --limit "$LIMIT" --minutes 200
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: data/opening
+          key: opening-text-${{ github.run_id }}-choose
+      - name: Other PRs
+        run: uv run --no-sync python -m pr_triage.opening_text rest --limit "$LIMIT" --minutes 130
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: data/opening
+          key: opening-text-${{ github.run_id }}-rest
