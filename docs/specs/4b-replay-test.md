@@ -100,7 +100,7 @@ For 2 and 3 the whole 95% range of the difference must be above zero.
 
 Each replay gets its own verdict. The result is reported as it is, also when it is weak.
 
-**No second try.** Replay 1 is measured once. A technical error may be corrected and the run repeated, but the model, the limits and this plan stay. The review notes say when that happens. After Replay 1 the code gets the tag `replay-locked`. Replay 2 runs with that code.
+**No second try.** Replay 1 is measured once. A technical error may be corrected and the run repeated, but the model, the limits and this plan stay. The review notes say when that happens. Replay 2 runs with the code of Replay 1, at commit `a6c1577`. The workflow names that commit.
 
 **Known limits**
 

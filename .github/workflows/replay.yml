@@ -1,8 +1,8 @@
 name: replay
 # Collects the PRs of a replay and measures the locked model on them. Reads only public data. Uses no secret and no Snowflake.
 # Replay 1 starts once, when its start file is committed. Replay 2 starts by itself on February 4, 2027, when its last PRs have
-# their full 60 days. If GitHub skips that start, it can be started by hand. Replay 2 uses the code at the tag replay-locked, so
-# later changes cannot touch it. The cache holds public texts and scores by PR number. It is not published. Nothing in this job changes the model or the repository.
+# their full 60 days. If GitHub skips that start, it can be started by hand. Replay 2 uses the code of Replay 1,
+# at a fixed commit, so later changes cannot touch it. The cache holds public texts and scores by PR number. It is not published. Nothing in this job changes the model or the repository.
 on:
   push:
     branches: [main]
@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          ref: ${{ env.REPLAY == '2' && 'replay-locked' || github.sha }}
+          ref: ${{ env.REPLAY == '2' && 'a6c15774d08597169f01a8578a68dad1b9d3dcc4' || github.sha }}
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9
       - run: uv sync --locked --extra dbt --extra model --extra embed
       # After a failure, a new attempt uses the collected PRs again.
