@@ -13,6 +13,8 @@ A second review with fresh context read part 2 of [the plan](../specs/4b-replay-
 | PRs of February and March that our search does not find could look open forever | Their ending is read too |
 | The end dates were written twice | They come from one place. A test checks them |
 
+A later review checked that Replay 2 can start at the fixed commit. It found one gap: the job `keep-cache` did not use the cache of Replay 2. It does now.
+
 **Known and accepted:** the workflow cache holds public texts and scores by PR number. Pull requests are switched off, so no job from outside can read it.
 
 **Open:** nothing.
