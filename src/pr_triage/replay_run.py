@@ -34,17 +34,17 @@ def folder(replay: str) -> pathlib.Path:
 
 def check_sources(con: duckdb.DuckDBPyConnection) -> None:
     """February and March 2026 are in both sources. The dataset has another kind of id, so compare by repository and number."""
-    con.execute("""CREATE TEMP TABLE both_sources AS SELECT o.agent old_agent, n.agent new_agent, o.id = n.id same_id,
+    con.execute("""CREATE TEMP TABLE both_sources AS SELECT o.agent old_agent, n.agent new_agent,
             o.created_at::TIMESTAMPTZ = n.created_at::TIMESTAMPTZ same_time, n.account_created_at IS NOT NULL person,
             o.user_id IS NOT DISTINCT FROM n.user_id same_user, lower(o."user") = lower(n."user") same_name
         FROM raw.all_pull_request o JOIN new n ON o.repo_id = n.repo_id AND o."number" = n."number" """)
     for row in con.execute("SELECT old_agent, new_agent, count(*) FROM both_sources GROUP BY ALL ORDER BY 3 DESC").fetchall():
         print("BOTH dataset", row[0], "| API", row[1], "|", row[2])
-    for row in con.execute("""SELECT person, count(*), avg(same_id::INT), avg(same_time::INT), avg(same_user::INT),
+    for row in con.execute("""SELECT person, count(*), avg(same_time::INT), avg(same_user::INT),
             avg(same_name::INT) FROM both_sources GROUP BY 1 ORDER BY 1""").fetchall():
-        print("persons" if row[0] else "bots", row[1], "| same id, time, author id, author name:", [round(v, 4) for v in row[2:]])
+        print("persons" if row[0] else "bots", row[1], "| same time, author id, author name:", [round(v, 4) for v in row[2:]])
         # The features use no id of a bot.
-        if row[3] < 0.95 or (row[0] and min(row[4:]) < 0.95):
+        if row[2] < 0.95 or (row[0] and min(row[3:]) < 0.95):
             raise SystemExit("Stop: authors or opening times differ in more than 5% of the PRs.")
     only = con.execute("""SELECT count(*) FROM raw.all_pull_request o WHERE o.created_at >= '2026-02-01'
         AND o.repo_id IN (SELECT repo_id FROM new) AND (o.repo_id, o."number") NOT IN (SELECT (repo_id, "number") FROM new)
@@ -63,7 +63,8 @@ def check_once(con: duckdb.DuckDBPyConnection) -> None:
 def prepare(con: duckdb.DuckDBPyConnection, source: pathlib.Path, dates: tuple[str, str]) -> None:
     """The new answers from GitHub replace old rows of the same PR. Endings after the opening do no harm:
     the features count only what happened before each opening."""
-    con.execute(f"CREATE TEMP TABLE new AS FROM read_parquet('{source}/prs.parquet')")
+    # The ids of GitHub PRs and of the dataset overlap by chance. Negative ids keep the two apart.
+    con.execute(f"CREATE TEMP TABLE new AS SELECT * REPLACE (-id AS id) FROM read_parquet('{source}/prs.parquet')")
     con.execute(f"CREATE TEMP TABLE ended AS FROM read_parquet('{source}/endings.parquet')")
     check_sources(con)
     for name in ("all_pull_request", "pull_request"):
@@ -84,7 +85,7 @@ def prepare(con: duckdb.DuckDBPyConnection, source: pathlib.Path, dates: tuple[s
 
 def read(con: duckdb.DuckDBPyConnection, source: pathlib.Path) -> pd.DataFrame:
     """One row for each PR of the replay with a known opening state. Every label must be known."""
-    agents = con.execute(f"""SELECT id pr_id, agent_at_opening, user_id IS NOT NULL AND account_created_at IS NOT NULL by_person
+    agents = con.execute(f"""SELECT -id pr_id, agent_at_opening, user_id IS NOT NULL AND account_created_at IS NOT NULL by_person
         FROM read_parquet('{source}/prs.parquet')""").df()
     frame = load().merge(opening_facts(con), on="pr_id", validate="1:1").merge(agents, on="pr_id", validate="1:1")
     expected = con.execute("SELECT count(*) FROM raw.opening_text WHERE status = 'found'").fetchone()[0]
@@ -202,7 +203,7 @@ def measure(con: duckdb.DuckDBPyConnection, replay: str) -> None:
         left_out += f" {unknown[1]:.1%} of them were not merged."
     write(f"replay_{replay}.md", [*report(frame, model, replay), left_out])
     scored = frame[["pr_id", "repo_id", "opened_at", "agent", "at_opening", LABEL]].assign(
-        score=model.score(frame), rule_score=model.rule(frame), flagged=lambda d: d["score"] >= model.saved["limit"])
+        pr_id=-frame["pr_id"], score=model.score(frame), rule_score=model.rule(frame), flagged=lambda d: d["score"] >= model.saved["limit"])
     with duckdb.connect() as out:
         out.register("scored", scored)
         out.execute(f"COPY (FROM scored) TO '{source}/scores.parquet' (FORMAT parquet)")

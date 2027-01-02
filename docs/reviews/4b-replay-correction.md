@@ -9,7 +9,9 @@
 
 (Made-up values.)
 
-**Why the tests missed it.** The invented test data gave both copies the same id.
+**A second part of the same error.** The two kinds of id overlap by chance. 143 new PRs have the same id as an unrelated PR in the dataset. The first run removed those unrelated PRs from the history. The first try of the corrected run stopped before any score, because a dbt test found the double ids. The new PRs now have their own range of ids.
+
+**Why the tests missed it.** The invented test data gave both copies the same id. It had no id that two different PRs share. Both cases are tests now.
 
 **What changes.** The two sources are compared by repository and number. The run stops when a PR is there twice. It also stops when opening times or authors differ in more than 5% of the PRs in both sources. The collected PRs are used again. The model, the limits, the metrics and the rule for success stay the same.
 

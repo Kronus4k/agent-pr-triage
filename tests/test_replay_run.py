@@ -46,6 +46,7 @@ def replay(tmp_path_factory):
     rows = [new_pr(9000, -60, 1), new_pr(9500, -1, 0, number=old[1], user_id=old[3], user=old[4],
                                          created_at=f"{old[6]:%Y-%m-%dT%H:%M:%SZ}")]  # the same PR with another id
     rows += [new_pr(9001 + i, i, 1 if i % 2 else (61 if i % 4 else None)) for i in range(40)]
+    rows.append(new_pr(3, -70, user_id=78))  # PR 3 of the dataset is another PR with the same id by chance
     rows += [new_pr(9100, 5, agent_at_opening=None), new_pr(9101, 6, first_title=None, agent_at_opening=None)]
     save(rows, str(base / "prs.parquet"), COLUMNS)
     open_pr = next(r for r in invent_prs() if r[7] is None and r[9] == 8)
@@ -54,6 +55,7 @@ def replay(tmp_path_factory):
         before = con.execute("SELECT count(*) FROM raw.all_pull_request").fetchone()[0]
         rr.prepare(con, base, REPLAYS["1"])
         assert con.execute("SELECT count(*) FROM raw.all_pull_request").fetchone()[0] == before + len(rows) - 1
+        assert con.execute("SELECT count(*) FROM raw.all_pull_request WHERE abs(id) = 3").fetchone()[0] == 2
     subprocess.run([pathlib.Path(sys.executable).parent / "dbt", "build", "--project-dir", ROOT / "dbt", "--profiles-dir", ROOT / "dbt",
                     "--target-path", base / "target", "--log-path", base,
                     "--vars", json.dumps({"dataset_cutoff": "2027-01-02 00:00:00"})],
@@ -65,7 +67,7 @@ def test_the_new_answers_become_features_and_labels(replay):
     _, path, old, open_pr = replay
     with duckdb.connect(str(path), read_only=True) as con:
         rows = {r[0]: r[1:] for r in con.execute(
-            f"SELECT pr_id, author_opened, author_merged_share, {LABEL}, label_is_known FROM features.pr_features").fetchall()}
+            f"SELECT abs(pr_id), author_opened, author_merged_share, {LABEL}, label_is_known FROM features.pr_features").fetchall()}
         ended = con.execute("SELECT closed_at, merged_at FROM raw.all_pull_request WHERE id = ?", [open_pr]).fetchone()
     assert rows[9000][0] == 0  # the first PR of this author
     assert rows[9001][0] == 1  # PR 9000
@@ -81,7 +83,7 @@ def test_the_whole_measurement(replay, frame, monkeypatch, tmp_path):
     base, path, *_ = replay
     settings = {"kind": "C", "author_facts": False, "arguments": [2, 7, 50, 20], "limit": 0.0, "rule_limit": None}
     model = rm.Locked(json.loads(gzip.decompress(rm.lock(frame, {1}, settings))))
-    ids = np.arange(9001, 9102)
+    ids = -np.arange(9001, 9102)
     monkeypatch.setattr(rm.embed, "read", lambda folder: (ids, np.zeros((len(ids), 8), np.float16)))
     monkeypatch.setenv("PR_TRIAGE_DUCKDB", str(path))
     monkeypatch.setattr(rr, "read_locked", lambda: model)
@@ -94,8 +96,8 @@ def test_the_whole_measurement(replay, frame, monkeypatch, tmp_path):
     assert "1 more PRs got their agent line after opening" in text
     assert "1 PRs are left out, because their opening state is not known. 100.0% of them were not merged." in text
     assert "New" not in text
-    scores = duckdb.sql(f"SELECT count(*), count(*) FILTER (at_opening), bool_and(flagged) FROM '{base}/scores.parquet'")
-    assert scores.fetchall() == [(41, 40, True)]
+    scores = duckdb.sql(f"SELECT count(*), count(*) FILTER (at_opening), bool_and(flagged), min(pr_id) FROM '{base}/scores.parquet'")
+    assert scores.fetchall() == [(41, 40, True, 9001)]
 
 
 def test_a_pr_that_is_there_twice_stops_the_run():
