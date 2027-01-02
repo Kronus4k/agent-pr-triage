@@ -43,14 +43,16 @@ def replay(tmp_path_factory):
     path = base / "test.duckdb"
     shutil.copy(base / "x" / "test.duckdb", path)
     old = next(r for r in invent_prs() if r[7] is None and r[9] == 7)
-    rows = [new_pr(9000, -60, 1), new_pr(old[0], -1, 0)]
+    rows = [new_pr(9000, -60, 1), new_pr(9500, -1, 0, number=old[1])]  # the same PR with another id
     rows += [new_pr(9001 + i, i, 1 if i % 2 else (61 if i % 4 else None)) for i in range(40)]
     rows += [new_pr(9100, 5, agent_at_opening=None), new_pr(9101, 6, first_title=None, agent_at_opening=None)]
     save(rows, str(base / "prs.parquet"), COLUMNS)
     open_pr = next(r for r in invent_prs() if r[7] is None and r[9] == 8)
     save([(open_pr[0], "2026-08-01T00:00:00Z", None)], str(base / "endings.parquet"), ENDINGS)
     with duckdb.connect(str(path)) as con:
+        before = con.execute("SELECT count(*) FROM raw.all_pull_request").fetchone()[0]
         rr.prepare(con, base, REPLAYS["1"])
+        assert con.execute("SELECT count(*) FROM raw.all_pull_request").fetchone()[0] == before + len(rows) - 1
     subprocess.run([pathlib.Path(sys.executable).parent / "dbt", "build", "--project-dir", ROOT / "dbt", "--profiles-dir", ROOT / "dbt",
                     "--target-path", base / "target", "--log-path", base,
                     "--vars", json.dumps({"dataset_cutoff": "2027-01-02 00:00:00"})],
@@ -70,7 +72,8 @@ def test_the_new_answers_become_features_and_labels(replay):
     assert rows[9003][2] == 1  # merged after 61 days
     assert (rows[9002][2], rows[9001][2], rows[9040][3]) == (0, 1, True)
     assert ended == ("2026-08-01T00:00:00Z", None)
-    assert old in rows
+    assert old not in rows
+    assert 9500 in rows
 
 
 def test_the_whole_measurement(replay, frame, monkeypatch, tmp_path):
@@ -92,6 +95,14 @@ def test_the_whole_measurement(replay, frame, monkeypatch, tmp_path):
     assert "New" not in text
     scores = duckdb.sql(f"SELECT count(*), count(*) FILTER (at_opening), bool_and(flagged) FROM '{base}/scores.parquet'")
     assert scores.fetchall() == [(41, 40, True)]
+
+
+def test_a_pr_that_is_there_twice_stops_the_run():
+    con = duckdb.connect()
+    con.execute("""CREATE TABLE new AS SELECT 1 repo_id; CREATE SCHEMA raw;
+        CREATE TABLE raw.all_pull_request AS SELECT * FROM (VALUES (10, 1, 5), (11, 1, 5)) t(id, repo_id, "number")""")
+    with pytest.raises(SystemExit, match="1 PRs are twice"):
+        rr.check_once(con)
 
 
 def test_the_rule_for_success():

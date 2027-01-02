@@ -225,14 +225,14 @@ def collect(repositories: list[Repository], start: datetime, end: datetime, budg
     return result
 
 
-def later_endings(con: duckdb.DuckDBPyConnection, repositories: list[Repository], found: set[int],
+def later_endings(con: duckdb.DuckDBPyConnection, repositories: list[Repository], found: set[tuple],
                   budget: Budget) -> list[tuple]:
     """Some PRs of the dataset were open on its last day and are not in our search. Read how they ended."""
     names = {repo.repo_id: repo.name for repo in repositories}
     rows = con.execute("""SELECT id, repo_id::BIGINT, "number", created_at FROM pull_request_file
         WHERE closed_at IS NULL AND merged_at IS NULL
             AND repo_id::BIGINT IN (SELECT unnest(?)) ORDER BY id""", [list(names)]).fetchall()
-    rows = [row for row in rows if row[0] not in found]
+    rows = [row for row in rows if (row[1], row[2]) not in found]  # the dataset has other ids
     endings, lost = [], 0
     for start in range(0, len(rows), PAGE):
         part = rows[start:start + PAGE]
@@ -259,7 +259,8 @@ def compare_sources(con: duckdb.DuckDBPyConnection, target: str, repositories: l
     rows = con.execute(f"""SELECT coalesce(a.agent, 'none') dataset, coalesce(b.agent, 'none') ours, count(*),
             count(*) FILTER (a.created_at::TIMESTAMPTZ <> b.created_at::TIMESTAMPTZ)
         FROM (SELECT * FROM pull_request_file WHERE created_at >= '{HISTORY_START}' AND repo_id::BIGINT IN (FROM repos)) a
-        FULL JOIN (SELECT * FROM read_parquet('{target}') WHERE created_at < '2026-04-01') b ON a.id = b.id
+        FULL JOIN (SELECT * FROM read_parquet('{target}') WHERE created_at < '2026-04-01') b
+            ON a.repo_id::BIGINT = b.repo_id AND a."number" = b."number"
         GROUP BY ALL ORDER BY 3 DESC""").fetchall()
     for dataset, ours, number, other_time in rows:
         print("OVERLAP dataset", dataset, "| ours", ours, "|", number, "| other opening time", other_time)
@@ -313,7 +314,7 @@ def main() -> None:
     for (month, agent), number in sorted(months.items()):
         print("ROW", month, agent, number)
     compare_sources(con, str(folder / "prs.parquet"), repositories)
-    save(later_endings(con, repositories, set(result.rows), budget), str(folder / "endings.parquet"), ENDINGS)
+    save(later_endings(con, repositories, {(row[9], row[1]) for row in rows}, budget), str(folder / "endings.parquet"), ENDINGS)
     print(f"{len(rows):,} PRs, {budget.cost} points")
 
 

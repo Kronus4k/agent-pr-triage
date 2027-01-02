@@ -154,11 +154,11 @@ def test_later_endings_and_the_comparison(monkeypatch, tmp_path, capsys):
         '2026-01-01T00:00:00Z' created_at, NULL::VARCHAR closed_at, NULL::VARCHAR merged_at
         UNION ALL SELECT 2, 7, 12, 'Devin', '2026-01-02T00:00:00Z', NULL, NULL
         UNION ALL SELECT 3, 8, 13, 'Devin', '2026-01-02T00:00:00Z', NULL, NULL
-        UNION ALL SELECT 3000000001, 7, 1, 'Cursor', '2026-02-02T00:00:00Z', NULL, NULL""")
+        UNION ALL SELECT 55, 7, 1, 'Cursor', '2026-02-02T00:00:00Z', NULL, NULL""")
     answer = {"p0": {"pullRequest": {"createdAt": "2026-01-01T00:00:00Z", "closedAt": "c", "mergedAt": "m"}},
               "p1": {"pullRequest": {"createdAt": "2025-01-01T00:00:00Z", "closedAt": "c", "mergedAt": None}}}
     monkeypatch.setattr(rc, "ask", lambda query, budget: {"data": answer})
-    assert rc.later_endings(con, [REPO], {3000000001}, Budget()) == [(1, "c", "m")]
+    assert rc.later_endings(con, [REPO], {(7, 1)}, Budget()) == [(1, "c", "m")]
     rc.save([rc.to_row(pr(1, createdAt="2026-02-02T00:00:00Z"), REPO, "now")], str(tmp_path / "x"), rc.COLUMNS)
     rc.compare_sources(con, str(tmp_path / "x"), [REPO])
     assert "dataset Cursor | ours OpenAI_Codex | 1 | other opening time 0" in capsys.readouterr().out

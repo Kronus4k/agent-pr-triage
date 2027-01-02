@@ -32,16 +32,42 @@ def folder(replay: str) -> pathlib.Path:
     return ROOT / "data" / "replay" / replay
 
 
+def check_sources(con: duckdb.DuckDBPyConnection) -> None:
+    """February and March 2026 are in both sources. The dataset has another kind of id, so compare by repository and number."""
+    values = ["id", "agent", "user_id", 'lower("user")', "created_at::TIMESTAMPTZ", "merged_at IS NULL"]
+    same = ", ".join(f"count(*) FILTER ({v.replace('x.', 'o.')} IS NOT DISTINCT FROM {v.replace('x.', 'n.')})" for v in (
+        "x.id", "x.agent", "x.user_id", 'lower(x."user")', "x.created_at::TIMESTAMPTZ", "(x.merged_at IS NULL)"))
+    found = con.execute(f"""SELECT count(*), {same} FROM raw.all_pull_request o
+        JOIN new n ON o.repo_id = n.repo_id AND o."number" = n."number" """).fetchall()[0]
+    print("PRs in both sources:", found[0], "| with the same", dict(zip(values, found[1:], strict=True)))
+    if min(found[3], found[4], found[5]) < 0.95 * found[0]:
+        raise SystemExit("Stop: authors or opening times differ between the two sources.")
+    only = con.execute("""SELECT count(*) FROM raw.all_pull_request o WHERE o.created_at >= '2026-02-01'
+        AND o.repo_id IN (SELECT repo_id FROM new) AND (o.repo_id, o."number") NOT IN (SELECT (repo_id, "number") FROM new)
+        """).fetchall()[0][0]
+    print("PRs from February on that only the dataset has:", only)
+
+
+def check_once(con: duckdb.DuckDBPyConnection) -> None:
+    for name in ("all_pull_request", "pull_request"):
+        twice = con.execute(f"""SELECT count(*) FROM (SELECT 1 FROM raw.{name} WHERE repo_id IN (SELECT repo_id FROM new)
+            GROUP BY repo_id, "number" HAVING count(*) > 1)""").fetchall()[0][0]
+        if twice:
+            raise SystemExit(f"Stop: {twice:,} PRs are twice in {name}.")
+
+
 def prepare(con: duckdb.DuckDBPyConnection, source: pathlib.Path, dates: tuple[str, str]) -> None:
     """The new answers from GitHub replace old rows of the same PR. Endings after the opening do no harm:
     the features count only what happened before each opening."""
     con.execute(f"CREATE TEMP TABLE new AS FROM read_parquet('{source}/prs.parquet')")
     con.execute(f"CREATE TEMP TABLE ended AS FROM read_parquet('{source}/endings.parquet')")
+    check_sources(con)
     for name in ("all_pull_request", "pull_request"):
         con.execute(f"""UPDATE raw.{name} t SET closed_at = e.closed_at, merged_at = e.merged_at FROM ended e
             WHERE t.id = e.id""")
-        con.execute(f"DELETE FROM raw.{name} WHERE id IN (SELECT id FROM new)")
+        con.execute(f"""DELETE FROM raw.{name} t USING new n WHERE t.repo_id = n.repo_id AND t."number" = n."number" """)
         con.execute(f"INSERT INTO raw.{name} BY NAME SELECT {RAW} FROM new")
+    check_once(con)
     con.execute("""INSERT INTO raw.all_user BY NAME SELECT DISTINCT user_id id, "user" login, account_created_at created_at
         FROM new WHERE account_created_at IS NOT NULL AND user_id NOT IN (SELECT id FROM raw.all_user WHERE id IS NOT NULL)""")
     con.execute("DELETE FROM raw.opening_text")
