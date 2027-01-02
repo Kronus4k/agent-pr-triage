@@ -19,6 +19,6 @@
 
 The plan allows this: a technical error may be corrected once it is written down.
 
-**Known limit:** 36 older PRs were open when the dataset ended and GitHub does not find them now. They look open in the history.
+**Known limit:** 36 older PRs were open when the dataset ended. GitHub does not find them now or gives another opening time. They look open in the history.
 
-A second review with fresh context looked for more technical errors, so that one correction is enough. It found no other error of this size. Its points about the tests, the check of bot accounts and this text are corrected.
+A second review with fresh context looked for more technical errors. It found errors in the tests, in the check of bot accounts and in this text. It missed the overlap of the ids, which the dbt test found in run 2. It then checked the new range of ids and found no more errors.
