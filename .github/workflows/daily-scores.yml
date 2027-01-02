@@ -21,6 +21,7 @@ permissions:
 concurrency:
   group: daily-scores
 env:
+  CODE: 6b3450fa2db14ebb0c0b052992193d13b277ef91  # fixed, so later changes cannot change the scores
   WINDOW: ${{ inputs.window || 'daily' }}
 jobs:
   score:
@@ -37,6 +38,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          ref: ${{ env.CODE }}
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9
       - run: uv sync --locked --extra dbt --extra model --extra embed
       - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
@@ -81,6 +83,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          ref: ${{ env.CODE }}
       - name: Check the secret and hide it in every spelling
         run: |
           test -n "$SNOWFLAKE_ACCOUNT" || { echo "The secret SNOWFLAKE_ACCOUNT is missing."; exit 1; }
