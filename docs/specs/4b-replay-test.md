@@ -1,6 +1,6 @@
 # Spec 4b: replay test
 
-**Status: part 1 is fixed before the texts of November and December 2025 were read. Part 2 follows when the model is locked.**
+**Status: part 1 was fixed before the texts of November and December 2025 were read. Part 2 was written before the choice was known and before any PR of the replay was read.**
 
 **Goal:** find out if the flag "check this one first" works on pull requests (PRs) that no choice has seen. The goal is a precision of at least 60% with more unmerged PRs found than the simple rule finds.
 
@@ -54,4 +54,49 @@ The report also shows the recall and the precision of each candidate at the shar
 
 ## Part 2: the locked plan
 
-Follows after part 1 and before any ending of a replay PR is read.
+This part is committed together with the model file `models/replay_model.json.gz`, before any code reads the ending of a replay PR. The collector refuses to start without that file.
+
+**The model**
+
+- It learns once from all PRs opened from the start of the dataset to January 30, 2026 that have a known label and a known opening state. The 100 replay repositories are left out.
+- Its kind, settings and limits come from part 1. They are in `models/replay_choice.json`.
+- The file holds everything that a score needs. Replay 1 and Replay 2 use the same file.
+
+**The PRs**
+
+| Replay | Opened | The last 60 days end | Starts |
+| --- | --- | --- | --- |
+| 1 | September 4 to November 2, 2026 | January 2, 2027, 00:00 UTC | once, when the start file is committed |
+| 2 | November 3 to December 5, 2026 | February 4, 2027, 00:00 UTC | by itself on February 4, 2027 |
+
+- Repositories: the 100 in `models/live_repositories.csv`. One that is gone is left out and counted.
+- Agents: the search queries and rules of the AIDev dataset. Main result: PRs that fit these rules with the text they had at opening, because a tool sees only that text. PRs with a later agent line are shown apart.
+- Only PRs with a known first title, first text and draft state count.
+- The history of the repositories from February 1, 2026 is read from GitHub, because the dataset ends on March 31, 2026. February and March are in both sources, so the log shows how well the two agree.
+- PRs of these repositories that were open when the dataset ended get their later ending.
+
+**Measures**
+
+1. Real use: precision and recall of the flag, with the limit from part 1.
+2. Main metric: recall at 60% precision, with the best limit for these PRs. It compares how well the model and the simple rule sort the PRs.
+3. 95% ranges from drawing the repositories again 2,000 times.
+4. Groups: agent, month, person or bot account, without the 10 largest repositories.
+
+Baselines: the simple rule with its own limit from part 1. Flagging every PR shows the lowest possible precision.
+
+**Rule for success**
+
+1. The flag has a precision of at least 60% in real use.
+2. The main metric is higher than that of the simple rule and the whole 95% range of the difference is above zero.
+
+Both: the goal is reached. One: partly reached. None: not reached. Each replay gets its own verdict. The result is reported as it is, also when it is weak.
+
+**No second try.** Replay 1 is measured once. A technical error may be corrected and the run repeated, but the model, the limits and this plan stay. The review notes say when that happens.
+
+**Known limits**
+
+- The history of authors outside the 100 repositories ends on March 31, 2026. Part 1 measures what that costs.
+- The model learns from PRs that are 7 to 21 months older than the replay. AI agents change fast.
+- The 100 repositories are active projects with several authors. The result says nothing about small or personal projects.
+- Deleted PRs and repositories are missing.
+- The agent of earlier PRs in the history comes from their last text, as in the dataset.

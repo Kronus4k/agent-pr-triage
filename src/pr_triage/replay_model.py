@@ -4,7 +4,6 @@ python -m pr_triage.replay_model         part 1: choose on October and December 
 python -m pr_triage.replay_model --lock  train the chosen model once and print it, so it can be saved in the repository.
 """
 import base64
-import csv
 import gzip
 import hashlib
 import json
@@ -20,6 +19,7 @@ from sklearn.metrics import average_precision_score
 
 from pr_triage import embed
 from pr_triage.features import CATEGORIES, FEATURES, TEXT_CATEGORIES, TEXT_FEATURES
+from pr_triage.replay_repositories import replay_repositories
 from pr_triage.settings import LABEL_WINDOW_DAYS, ROOT
 from pr_triage.train import LABEL, SEED, Boosted, SimpleRule, best_limit, load, table, write
 
@@ -33,16 +33,10 @@ LEARN_END = "2026-01-31"  # the last PRs whose 60 days fit in the dataset opened
 AUTHOR = ["author_opened", "author_still_open", "author_merged_share", "author_opened_30d", "author_merged_share_30d"]
 TREES = [(leaves, smallest, rounds) for leaves in (15, 63) for smallest in (50, 400) for rounds in (100, 300, 600)]
 SIZES = (16, 48)
-REPOSITORIES = ROOT / "models" / "live_repositories.csv"
 CHOICE = ROOT / "models" / "replay_choice.json"
 LOCKED = ROOT / "models" / "replay_model.json.gz"
 VECTOR = "vector_row"
 MIN_ASKED = 0.99
-
-
-def replay_repositories() -> list[str]:
-    with REPOSITORIES.open() as file:
-        return [row["repository"].lower() for row in csv.DictReader(file)]
 
 
 class Model:
@@ -110,13 +104,17 @@ def excluded_repositories(con: duckdb.DuckDBPyConnection) -> set[int]:
     return {repo for repo, _ in found}
 
 
-def known_opening(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
-    """The PRs with a known label and a known opening state."""
+def opening_facts(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
+    """Text facts and the row of the embedding, for the PRs with a known opening state."""
     numbers = [name for name in TEXT_FEATURES if name not in TEXT_CATEGORIES]
     facts = con.execute(f"SELECT pr_id, {', '.join(TEXT_FEATURES)} FROM features.pr_text_features").df()
     facts[numbers] = facts[numbers].astype(float)
     ids, Model.vectors = embed.read(embed.FOLDER)
-    facts = facts.merge(pd.DataFrame({"pr_id": ids, VECTOR: np.arange(len(ids))}), on="pr_id", validate="1:1")
+    return facts.merge(pd.DataFrame({"pr_id": ids, VECTOR: np.arange(len(ids))}), on="pr_id", validate="1:1")
+
+
+def known_opening(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
+    """The PRs to choose and to learn with: a known label and a known opening state."""
     asked = {row[0] for row in con.execute("SELECT pr_id FROM raw.opening_text").fetchall()}
     frame = load()
     frame = frame[frame["opened_at"] < pd.Timestamp(LEARN_END)]
@@ -125,7 +123,7 @@ def known_opening(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
           f"at least {share.min():.1%} in each month")
     if share.min() < MIN_ASKED:
         raise SystemExit("Stop: finish the collection first.")
-    return frame.merge(facts, on="pr_id", validate="1:1").sort_values("pr_id", ignore_index=True)
+    return frame.merge(opening_facts(con), on="pr_id", validate="1:1").sort_values("pr_id", ignore_index=True)
 
 
 def make_period(frame: pd.DataFrame, dates: tuple, history: pd.DataFrame, similar: set[int],

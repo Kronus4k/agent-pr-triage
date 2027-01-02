@@ -1,0 +1,60 @@
+name: replay
+# Collects the PRs of a replay and measures the locked model on them. Reads only public data. Uses no secret and no Snowflake.
+# Replay 1 starts once, when its start file is committed. Replay 2 starts by itself on February 4, 2027, when its last PRs have
+# their full 60 days. Nothing in this job changes the model or the repository.
+on:
+  push:
+    branches: [main]
+    paths:
+      - models/replay_start.json
+  schedule:
+    - cron: "17 5 4 2 *"
+permissions:
+  contents: read
+concurrency:
+  group: replay
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    env:
+      PR_TRIAGE_DUCKDB: ${{ github.workspace }}/data/pr_triage.duckdb
+      REPLAY: ${{ github.event_name == 'schedule' && '2' || '1' }}
+      DATASET_CUTOFF: ${{ github.event_name == 'schedule' && '2027-02-04 00:00:00' || '2027-01-02 00:00:00' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9
+      - run: uv sync --locked --extra dbt --extra model --extra embed
+      # After a failure, a new attempt uses the collected PRs again.
+      - id: cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: data/replay
+          key: replay-${{ github.event_name == 'schedule' && '2' || '1' }}-none
+          restore-keys: replay-${{ github.event_name == 'schedule' && '2' || '1' }}-
+      - if: ${{ steps.cache.outputs.cache-matched-key == '' }}
+        run: uv run --no-sync python -m pr_triage.replay_collect "$REPLAY"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - if: ${{ steps.cache.outputs.cache-matched-key == '' }}
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: data/replay
+          key: replay-${{ github.event_name == 'schedule' && '2' || '1' }}-${{ github.run_id }}-${{ github.run_attempt }}-prs
+      - run: uv run --no-sync python -m pr_triage.build_local
+      - run: uv run --no-sync python -m pr_triage.replay_run prepare "$REPLAY"
+      - run: >-
+          uv run --no-sync dbt build --project-dir dbt --profiles-dir dbt
+          --vars "{dataset_cutoff: '$DATASET_CUTOFF'}"
+      - run: uv run --no-sync python -m pr_triage.replay_run measure "$REPLAY"
+      - run: cat "out/replay_$REPLAY.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: data/replay
+          key: replay-${{ github.event_name == 'schedule' && '2' || '1' }}-${{ github.run_id }}-${{ github.run_attempt }}-scores
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: replay-${{ env.REPLAY }}
+          path: out/
