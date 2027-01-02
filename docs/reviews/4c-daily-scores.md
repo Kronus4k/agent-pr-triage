@@ -1,6 +1,6 @@
 # Review: daily scores
 
-A second review with fresh context read [the plan](../specs/4c-daily-scores.md) and its code before the first run. It found no look into the future and no effect on Replay 2. The daily code gives the same scores as the replay for all 15,698 pull requests of Replay 1 ([run](https://github.com/Kronus4k/agent-pr-triage/actions/runs/53248096686)).
+A second review with fresh context read [the plan](../specs/4c-daily-scores.md) and its code before the first run. It found no look into the future and no effect on Replay 2. The daily code gives the same scores as the replay for all 15,698 pull requests of Replay 1 ([run](https://github.com/Kronus4k/agent-pr-triage/actions/runs/53248727115)).
 
 | Finding | Result |
 | --- | --- |
@@ -14,4 +14,4 @@ A second review with fresh context read [the plan](../specs/4c-daily-scores.md) 
 
 **Known and accepted:** the scheduled job for Replay 2 writes the tables to Snowflake twice. That is the second chance when the first start fails.
 
-**Open:** nothing.
+**To prove after the merge:** the scores that come back from Snowflake must be exactly equal to the file. The trial runs twice to show it.
