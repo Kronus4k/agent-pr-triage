@@ -8,7 +8,7 @@ Measured in the workflow [replay](https://github.com/Kronus4k/agent-pr-triage/ac
 - The model sorts the PRs clearly better than the simple rule. At 60% precision it finds 38.0% of the PRs that were not merged. The simple rule finds 17.6%.
 - The flag marks 18.0% of the PRs and finds 45.4% of those that were not merged. Without a model, 21.8% of the marked PRs would be right.
 
-This is a replay test on PRs from the past. It is not a live test.
+"Not merged" means: without a merge 60 days after opening. This is a replay test on PRs from the past. It is not a live test.
 
 ## The test
 
@@ -52,20 +52,21 @@ Without part 1 the verdict is "not reached", also when the other parts pass. In 
 | Opened by a bot account | 787 | 21.6% | 21.3% | 47.6% |
 | Without the 10 largest repositories | 8,112 | 28.2% | 61.7% | 51.2% |
 
-Agent names are the values of the dataset field `agent`. Nobody chose these groups as a goal before the test. A group above 60% is an idea for a new test and not a success.
+Agent names are the values of the dataset field `agent`. Nobody chose these groups as a goal before the test. A group above 60% is an idea for a new test and not a success. The groups have no ranges here. Copilot has only 31 PRs.
 
 For PRs from bot accounts the flag is no better than chance.
 
 ## What may explain the lower precision
 
-The limit was chosen on PRs of October and December 2025. There 33% to 36% of the PRs were not merged. In the replay it was 21.8%. With fewer unmerged PRs, the same limit gives more false flags. This test does not prove that it is the only reason.
+The limit was chosen on PRs of October and December 2025. There 33% to 36% of the PRs were not merged. In the replay it was 21.8%. With fewer unmerged PRs, the same limit can give more false flags. This test does not prove that this is the reason. The best limit also moved between October and December, when the shares were close to each other. See [the choice of the model](replay_choice.md).
 
 ## Limits
 
-- The first run had a [technical error](reviews/4b-replay-correction.md): PRs of two months were twice in the history. It was found after the first result was known. The model, the limit and the rule for success did not change. The first run gave 54.6% precision and 46.6% recall, so the verdict is the same.
-- The 10 largest repositories have 47.0% of the PRs. The ranges are wide for that reason.
+- The first run had a [technical error](reviews/4b-replay-correction.md): PRs of two months were twice in the history and two kinds of id were mixed. It was found after the first result was known. The model, the limit and the rule for success did not change. The first run gave 54.6% precision and 46.6% recall, so the verdict is the same.
+- The 10 largest repositories have 47.0% of the PRs. That may be one reason for the wide ranges.
+- The model learned from PRs that are 7 to 21 months older than the replay. AI agents change fast.
 - The history of authors in other repositories ends on March 31, 2026.
-- 396 PRs got their agent line after opening. With them the precision is also 54.9%. 30 PRs have an unknown opening state.
+- 396 PRs got their agent line after opening. With them the precision is also 54.9%. 30 PRs are left out, because their opening state is unknown.
 - The repositories are active projects with several authors. The result says nothing about small projects.
 
 ## Next
