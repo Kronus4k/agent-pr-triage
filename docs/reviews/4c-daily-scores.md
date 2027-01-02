@@ -14,4 +14,6 @@ A second review with fresh context read [the plan](../specs/4c-daily-scores.md) 
 
 **Known and accepted:** the scheduled job for Replay 2 writes the tables to Snowflake twice. That is the second chance when the first start fails.
 
-**To prove after the merge:** the scores that come back from Snowflake must be exactly equal to the file. The trial runs twice to show it.
+**Proven after the merge.** The trial on pull requests of January 1 and 2 ran twice. The [first run](https://github.com/Kronus4k/agent-pr-triage/actions/runs/53249296877) saved 205 scores. The [second run](https://github.com/Kronus4k/agent-pr-triage/actions/runs/53250943162) found all 205 in Snowflake with exactly the same values and scored nothing again. The trial counts for no result.
+
+**Open:** nothing.
