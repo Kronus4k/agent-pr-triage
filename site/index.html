@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent PR triage: scoreboard</title>
+<style>
+:root { --ink: #1d2733; --soft: #5b6876; --line: #d9dfe5; --paper: #fbfbf9; --model: #0b6e6e; --rule: #8b97a3; --goal: #b4441f; }
+@media (prefers-color-scheme: dark) {
+  :root { --ink: #e8ecef; --soft: #a3afba; --line: #36414c; --paper: #161c22; --model: #4db6b0; --rule: #7c8894; --goal: #f08a62; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.55 system-ui, sans-serif; }
+main { max-width: 720px; margin: 0 auto; padding: 48px 16px 64px; }
+h1 { font-size: 30px; line-height: 1.2; margin: 0 0 12px; }
+h2 { font-size: 20px; margin: 40px 0 8px; }
+p { margin: 8px 0; }
+a { color: var(--model); }
+.verdict { border-left: 4px solid var(--goal); padding-left: 16px; margin: 24px 0; }
+.bars { position: relative; margin: 44px 0 8px; }
+.row { margin: 0 0 16px; }
+.name { display: flex; justify-content: space-between; gap: 12px; }
+.name b { font-variant-numeric: tabular-nums; }
+.bar { height: 18px; border-radius: 0 4px 4px 0; margin-top: 4px; background: var(--rule); }
+.bar.model { background: var(--model); }
+.goal { position: absolute; top: -24px; bottom: 0; left: 60%; border-left: 2px dashed var(--goal); }
+.goal span { position: absolute; top: -4px; left: 6px; color: var(--goal); font-size: 14px; white-space: nowrap; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+th:first-child, td:first-child { text-align: left; }
+th { font-weight: 600; font-size: 15px; }
+.soft { color: var(--soft); font-size: 15px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Which pull request needs a look first?</h1>
+<p>A model scores pull requests (PRs) written by AI agents when they open. The flag means "check this one first". It never means that a PR is bad.</p>
+
+<div class="verdict">
+<p><strong>Replay test 1: goal not reached.</strong> 54.9% of the flags were right. The goal is at least 60%.</p>
+</div>
+
+<h2>Share of flags that were right</h2>
+<div class="bars">
+<div class="goal"><span>goal 60%</span></div>
+<div class="row"><div class="name"><span>Locked model</span><b>54.9%</b></div><div class="bar model" style="width:54.9%"></div></div>
+<div class="row"><div class="name"><span>Simple rule</span><b>48.5%</b></div><div class="bar" style="width:48.5%"></div></div>
+<div class="row"><div class="name"><span>Flag every PR</span><b>21.8%</b></div><div class="bar" style="width:21.8%"></div></div>
+</div>
+<p class="soft">A flag is right when the PR had no merge 60 days after it opened. 95% range of the model: 46.1% to 65.0%.</p>
+
+<h2>All tests</h2>
+<div class="scroll">
+<table>
+<thead><tr><th>Test</th><th>PRs</th><th>Flags right</th><th>Unmerged PRs found</th></tr></thead>
+<tbody>
+<tr><td>Replay 1<br><span class="soft">Sep 4 to Nov 2, 2026</span></td><td>15,302</td><td>54.9%</td><td>45.4%</td></tr>
+<tr><td>Replay 2<br><span class="soft">Nov 3 to Dec 5, 2026</span></td><td colspan="3">February 2027</td></tr>
+<tr><td>Daily scores<br><span class="soft">Jan 3 to 31, 2027</span></td><td colspan="3">April 2027</td></tr>
+</tbody>
+</table>
+</div>
+<p class="soft">Replay 2 and the daily scores are not measured yet. The table shows the month of the result.</p>
+
+<h2>How it is tested</h2>
+<p>The model and the plan were locked before any ending of these PRs was read. A replay test uses PRs from the past. It is not a live test.</p>
+<p>The PRs come from active repositories that the model never saw. Replay 1 covers 96 of them.</p>
+<p>The simple rule uses one fact: the share of earlier AI agent PRs in the repository that were not merged.</p>
+<p>No score of a single PR is shown here, because a PR leads to a person.</p>
+
+<p><a href="https://github.com/Kronus4k/agent-pr-triage/blob/main/docs/replay_1.md">Full report</a> · <a href="https://github.com/Kronus4k/agent-pr-triage/blob/main/docs/specs/4b-replay-test.md">Plan</a> · <a href="https://github.com/Kronus4k/agent-pr-triage">Code</a></p>
+<p class="soft">History: <a href="https://huggingface.co/datasets/hao-li/AIDev">AIDev dataset</a> by Hao Li, Haoxiang Zhang and Ahmed E. Hassan, CC BY 4.0.</p>
+</main>
+</body>
+</html>
