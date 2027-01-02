@@ -43,7 +43,8 @@ def replay(tmp_path_factory):
     path = base / "test.duckdb"
     shutil.copy(base / "x" / "test.duckdb", path)
     old = next(r for r in invent_prs() if r[7] is None and r[9] == 7)
-    rows = [new_pr(9000, -60, 1), new_pr(9500, -1, 0, number=old[1])]  # the same PR with another id
+    rows = [new_pr(9000, -60, 1), new_pr(9500, -1, 0, number=old[1], user_id=old[3], user=old[4],
+                                         created_at=f"{old[6]:%Y-%m-%dT%H:%M:%SZ}")]  # the same PR with another id
     rows += [new_pr(9001 + i, i, 1 if i % 2 else (61 if i % 4 else None)) for i in range(40)]
     rows += [new_pr(9100, 5, agent_at_opening=None), new_pr(9101, 6, first_title=None, agent_at_opening=None)]
     save(rows, str(base / "prs.parquet"), COLUMNS)
@@ -67,7 +68,7 @@ def test_the_new_answers_become_features_and_labels(replay):
             f"SELECT pr_id, author_opened, author_merged_share, {LABEL}, label_is_known FROM features.pr_features").fetchall()}
         ended = con.execute("SELECT closed_at, merged_at FROM raw.all_pull_request WHERE id = ?", [open_pr]).fetchone()
     assert rows[9000][0] == 0  # the first PR of this author
-    assert rows[9001][0] == 2  # PR 9000 and the one that replaced an old row
+    assert rows[9001][0] == 1  # PR 9000
     assert rows[9001][1] == 1.0
     assert rows[9003][2] == 1  # merged after 61 days
     assert (rows[9002][2], rows[9001][2], rows[9040][3]) == (0, 1, True)
@@ -103,6 +104,15 @@ def test_a_pr_that_is_there_twice_stops_the_run():
         CREATE TABLE raw.all_pull_request AS SELECT * FROM (VALUES (10, 1, 5), (11, 1, 5)) t(id, repo_id, "number")""")
     with pytest.raises(SystemExit, match="1 PRs are twice"):
         rr.check_once(con)
+
+
+def test_other_authors_stop_the_run():
+    con = duckdb.connect()
+    con.execute("""CREATE SCHEMA raw; CREATE TABLE new AS SELECT 9 id, 1 repo_id, 5 "number", 'Devin' agent, 2 user_id, 'b' "user",
+            '2026-02-02T00:00:00Z' created_at, '2020' account_created_at;
+        CREATE TABLE raw.all_pull_request AS SELECT * REPLACE (3 AS user_id) FROM new""")
+    with pytest.raises(SystemExit, match="authors"):
+        rr.check_sources(con)
 
 
 def test_the_rule_for_success():

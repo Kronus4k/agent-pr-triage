@@ -34,14 +34,18 @@ def folder(replay: str) -> pathlib.Path:
 
 def check_sources(con: duckdb.DuckDBPyConnection) -> None:
     """February and March 2026 are in both sources. The dataset has another kind of id, so compare by repository and number."""
-    values = ["id", "agent", "user_id", 'lower("user")', "created_at::TIMESTAMPTZ", "merged_at IS NULL"]
-    same = ", ".join(f"count(*) FILTER ({v.replace('x.', 'o.')} IS NOT DISTINCT FROM {v.replace('x.', 'n.')})" for v in (
-        "x.id", "x.agent", "x.user_id", 'lower(x."user")', "x.created_at::TIMESTAMPTZ", "(x.merged_at IS NULL)"))
-    found = con.execute(f"""SELECT count(*), {same} FROM raw.all_pull_request o
-        JOIN new n ON o.repo_id = n.repo_id AND o."number" = n."number" """).fetchall()[0]
-    print("PRs in both sources:", found[0], "| with the same", dict(zip(values, found[1:], strict=True)))
-    if min(found[3], found[4], found[5]) < 0.95 * found[0]:
-        raise SystemExit("Stop: authors or opening times differ between the two sources.")
+    con.execute("""CREATE TEMP TABLE both_sources AS SELECT o.agent old_agent, n.agent new_agent, o.id = n.id same_id,
+            o.created_at::TIMESTAMPTZ = n.created_at::TIMESTAMPTZ same_time, n.account_created_at IS NOT NULL person,
+            o.user_id IS NOT DISTINCT FROM n.user_id same_user, lower(o."user") = lower(n."user") same_name
+        FROM raw.all_pull_request o JOIN new n ON o.repo_id = n.repo_id AND o."number" = n."number" """)
+    for row in con.execute("SELECT old_agent, new_agent, count(*) FROM both_sources GROUP BY ALL ORDER BY 3 DESC").fetchall():
+        print("BOTH dataset", row[0], "| API", row[1], "|", row[2])
+    for row in con.execute("""SELECT person, count(*), avg(same_id::INT), avg(same_time::INT), avg(same_user::INT),
+            avg(same_name::INT) FROM both_sources GROUP BY 1 ORDER BY 1""").fetchall():
+        print("persons" if row[0] else "bots", row[1], "| same id, time, author id, author name:", [round(v, 4) for v in row[2:]])
+        # The features use no id of a bot.
+        if row[3] < 0.95 or (row[0] and min(row[4:]) < 0.95):
+            raise SystemExit("Stop: authors or opening times differ in more than 5% of the PRs.")
     only = con.execute("""SELECT count(*) FROM raw.all_pull_request o WHERE o.created_at >= '2026-02-01'
         AND o.repo_id IN (SELECT repo_id FROM new) AND (o.repo_id, o."number") NOT IN (SELECT (repo_id, "number") FROM new)
         """).fetchall()[0][0]
