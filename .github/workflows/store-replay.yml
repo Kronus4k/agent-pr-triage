@@ -62,4 +62,4 @@ jobs:
       - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: data/final
-          key: final-tables-${{ github.run_id }}-${{ github.run_attempt }}
+          key: final-tables-replay-${{ env.REPLAY }}-${{ github.run_id }}-${{ github.run_attempt }}

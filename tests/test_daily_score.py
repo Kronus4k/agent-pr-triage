@@ -77,13 +77,18 @@ def test_a_first_day_without_prs_works(tmp_path, scored):
     assert ds.add(tmp_path / "scores.parquet", scored.iloc[:0]) == (0, 0)
 
 
-def test_lost_scores_stop_the_job(tmp_path):
+def test_lost_scores_stop_the_job(tmp_path, monkeypatch):
     file = tmp_path / "scores.parquet"
     ds.may_continue("daily", file, NOW)
     ds.may_continue("trial", file, datetime(2027, 1, 9, tzinfo=UTC))
     with pytest.raises(SystemExit, match="missing"):
         ds.may_continue("daily", file, datetime(2027, 1, 5, tzinfo=UTC))
+    monkeypatch.setenv("NO_EARLIER_SCORES", "true")
+    ds.may_continue("daily", file, datetime(2027, 1, 5, tzinfo=UTC))
+    monkeypatch.delenv("NO_EARLIER_SCORES")
     file.touch()
+    with pytest.raises(SystemExit, match="over"):
+        ds.may_continue("daily", file, datetime(2027, 2, 3, tzinfo=UTC))
     ds.may_continue("daily", file, datetime(2027, 1, 9, tzinfo=UTC))
 
 
@@ -109,6 +114,8 @@ def test_the_last_hour_waits_for_the_next_day(monkeypatch):
 
 
 class Cursor:
+    """A Snowflake table with these rows."""
+
     def __init__(self, there, loaded):
         self.there, self.loaded, self.statements = there, loaded, []
 
@@ -117,20 +124,33 @@ class Cursor:
         return self
 
     def fetchall(self):
-        return [1] if self.there is not None else []
+        return self.there
 
     def fetchone(self):
-        return (self.loaded if "__NEW" in self.statements[-1] else self.there,)
+        return (self.loaded,)
 
 
-def test_the_store_keeps_the_larger_table(tmp_path, scored):
-    file = tmp_path / "scores.parquet"
-    ds.add(file, scored)
-    with pytest.raises(SystemExit, match="only 41"):
-        ds.store(Cursor(42, 41), file, "daily")
-    cursor = Cursor(40, 41)
-    ds.store(cursor, file, "trial")
+def test_the_store_never_changes_a_score(tmp_path, scored):
+    old, new, mixed = (tmp_path / f"{name}.parquet" for name in ("old", "new", "mixed"))
+    ds.add(old, scored.iloc[:10])
+    there = duckdb.sql(f"SELECT pr_id, score, rule_score, scored_at, model_hash FROM '{old}'").fetchall()
+    ds.add(new, scored)
+    cursor = Cursor(there, 41)
+    ds.store(cursor, new, "trial")
     copy = next(s for s in cursor.statements if s.startswith("COPY"))
     assert all(f'$1:"{column}"' in copy for column in ds.SCORES)
     assert any("DAILY_SCORES_TRIAL CLONE" in s for s in cursor.statements)
     assert not any(" DAILY_SCORES " in s for s in cursor.statements)
+    # An older file was used again: 5 scores are the same and the others have a new time.
+    ds.add(mixed, scored.iloc[:5])
+    ds.add(mixed, scored.assign(scored_at=pd.Timestamp("2027-01-09")))
+    cursor = Cursor(there, 41)
+    with pytest.raises(SystemExit, match="5 of 10"):
+        ds.store(cursor, mixed, "daily")
+    assert not any(s.startswith("C") for s in cursor.statements)
+
+
+def test_files_with_endings_are_not_saved():
+    saved = ds.scores_file("daily").parent.parent
+    assert saved == ds.ROOT / "data" / "daily"
+    assert not ds.prs_folder("daily").is_relative_to(saved)

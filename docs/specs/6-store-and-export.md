@@ -8,6 +8,6 @@
 
 The files are not published. A PR number leads to a person, so a public score for each PR would be a score of a person. Anyone can build the features again with DuckDB from the public dataset.
 
-A replay needs this job once, after it is measured. For Replay 2 it starts by itself on February 4, 2027, about 9 hours after the replay starts. It starts again on February 5. The second run only matters when the first one failed. It can also be started by hand with the input 2.
+A replay needs this job once, after it is measured. For Replay 2 it starts by itself on February 4, 2027, about 9 hours after the replay starts. It starts again on February 5. The second run writes the same tables again, in case the first one failed. It can also be started by hand with the input 2.
 
 **Two kinds of id.** `REPLAY_1_PRS` and `REPLAY_1_SCORES` have the ids of the GitHub API. `REPLAY_1_ENDINGS` and the features have the ids of the dataset. Never join the two by id: unrelated PRs can have the same number. Join by repository and PR number.

@@ -10,6 +10,7 @@ python -m pr_triage.daily_score check 1        score Replay 1 with this code and
 "trial" instead of "daily" uses PRs of January 1 and 2. The log shows counts only. It never shows how a PR ended.
 """
 import hashlib
+import os
 import pathlib
 import sys
 import tempfile
@@ -28,6 +29,7 @@ from pr_triage.settings import ROOT
 WINDOWS = {"daily": ("2027-01-03", "2027-02-01"), "trial": ("2027-01-01", "2027-01-03")}
 SEARCH_DELAY = timedelta(hours=1)  # the search of GitHub needs time to find a new PR
 NEEDS_EARLIER = datetime(2027, 1, 5, tzinfo=UTC)
+LAST_RUN = timedelta(days=2)  # a later score would be too far from the opening
 SCORES = {"pr_id": "BIGINT", "repo_id": "BIGINT", "pr_number": "BIGINT", "opened_at": "TIMESTAMP", "agent": "VARCHAR",
           "at_opening": "BOOLEAN", "score": "DOUBLE", "rule_score": "DOUBLE", "flagged": "BOOLEAN",
           "rule_flagged": "BOOLEAN", "scored_at": "TIMESTAMP", "model_hash": "VARCHAR"}
@@ -67,7 +69,12 @@ def score(frame: pd.DataFrame, model: Locked, now: datetime) -> pd.DataFrame:
 
 
 def may_continue(name: str, file: pathlib.Path, now: datetime) -> None:
-    if name == "daily" and now >= NEEDS_EARLIER and not file.exists():
+    """Scoring old PRs again with a new time must be a choice and never an accident."""
+    if name != "daily":
+        return
+    if now >= datetime.fromisoformat(WINDOWS[name][1]).replace(tzinfo=UTC) + LAST_RUN:
+        raise SystemExit("Stop: the period is over.")
+    if now >= NEEDS_EARLIER and not file.exists() and os.environ.get("NO_EARLIER_SCORES") != "true":
         raise SystemExit("Stop: the scores of the earlier days are missing.")
 
 
@@ -107,16 +114,24 @@ def compare(new: pd.DataFrame, old: pathlib.Path) -> None:
         raise SystemExit("Stop: the scores are not the same as in the replay.")
 
 
+def check_unchanged(cursor, file: pathlib.Path, table: str) -> None:
+    """Every score in Snowflake must be in the file with the same values. An old file with new scores would change history."""
+    if not cursor.execute(f"SHOW TABLES LIKE '{table}' IN SCHEMA RAW").fetchall():
+        return
+    columns = "pr_id, score, rule_score, scored_at, model_hash"
+    there = set(cursor.execute(f"SELECT {columns} FROM RAW.{table.upper()}").fetchall())
+    lost = there - set(duckdb.sql(f"SELECT {columns} FROM '{file}'").fetchall())
+    if lost:
+        raise SystemExit(f"Stop: {len(lost):,} of {len(there):,} scores in Snowflake are missing or different in the file.")
+
+
 def store(cursor, file: pathlib.Path, name: str) -> None:
     from pr_triage.load_raw import load
 
     table = "daily_scores" if name == "daily" else "daily_scores_trial"
     rows = duckdb.sql(f"SELECT count(*) FROM '{file}'").fetchall()[0][0]
     cursor.execute("USE SCHEMA RAW")
-    if cursor.execute(f"SHOW TABLES LIKE '{table}' IN SCHEMA RAW").fetchall():
-        there = cursor.execute(f"SELECT COUNT(*) FROM RAW.{table.upper()}").fetchone()[0]
-        if there > rows:
-            raise SystemExit(f"Stop: Snowflake has {there:,} scores and the file has only {rows:,}.")
+    check_unchanged(cursor, file, table)
     with tempfile.TemporaryDirectory() as temp:
         part = pathlib.Path(temp) / table
         part.mkdir()
