@@ -86,17 +86,26 @@ Baselines: the simple rule with its own limit from part 1. Flagging every PR sho
 
 **Rule for success**
 
-1. The flag has a precision of at least 60% in real use.
-2. The main metric is higher than that of the simple rule and the whole 95% range of the difference is above zero.
+1. The flag has a precision of at least 60% in real use. The measured value counts, not its range.
+2. The flag finds more unmerged PRs than the flag of the simple rule. If the simple rule is below 60% precision or never flags, its best limit for these PRs is used instead. That makes the comparison harder for the model.
+3. The main metric is higher than that of the simple rule.
 
-Both: the goal is reached. One: partly reached. None: not reached. Each replay gets its own verdict. The result is reported as it is, also when it is weak.
+For 2 and 3 the whole 95% range of the difference must be above zero.
 
-**No second try.** Replay 1 is measured once. A technical error may be corrected and the run repeated, but the model, the limits and this plan stay. The review notes say when that happens.
+| Result | Verdict |
+| --- | --- |
+| 1, 2 and 3 | The goal is reached |
+| 1 and one of the others | Partly reached |
+| Everything else | Not reached |
+
+Each replay gets its own verdict. The result is reported as it is, also when it is weak.
+
+**No second try.** Replay 1 is measured once. A technical error may be corrected and the run repeated, but the model, the limits and this plan stay. The review notes say when that happens. After Replay 1 the code gets the tag `replay-locked`. Replay 2 runs with that code.
 
 **Known limits**
 
 - The history of authors outside the 100 repositories ends on March 31, 2026. Part 1 measures what that costs.
 - The model learns from PRs that are 7 to 21 months older than the replay. AI agents change fast.
 - The 100 repositories are active projects with several authors. The result says nothing about small or personal projects.
-- Deleted PRs and repositories are missing.
+- Deleted PRs and repositories are missing. So are PRs whose agent line was removed after opening, because the search reads the text of today.
 - The agent of earlier PRs in the history comes from their last text, as in the dataset.

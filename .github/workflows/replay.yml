@@ -1,7 +1,8 @@
 name: replay
 # Collects the PRs of a replay and measures the locked model on them. Reads only public data. Uses no secret and no Snowflake.
 # Replay 1 starts once, when its start file is committed. Replay 2 starts by itself on February 4, 2027, when its last PRs have
-# their full 60 days. Nothing in this job changes the model or the repository.
+# their full 60 days. If GitHub skips that start, it can be started by hand. Replay 2 uses the code at the tag replay-locked, so
+# later changes cannot touch it. The cache holds public texts and scores by PR number. It is not published. Nothing in this job changes the model or the repository.
 on:
   push:
     branches: [main]
@@ -9,6 +10,12 @@ on:
       - models/replay_start.json
   schedule:
     - cron: "17 5 4 2 *"
+  workflow_dispatch:
+    inputs:
+      replay:
+        type: choice
+        options: ["1", "2"]
+        required: true
 permissions:
   contents: read
 concurrency:
@@ -19,12 +26,15 @@ jobs:
     timeout-minutes: 358
     env:
       PR_TRIAGE_DUCKDB: ${{ github.workspace }}/data/pr_triage.duckdb
-      REPLAY: ${{ github.event_name == 'schedule' && '2' || '1' }}
-      DATASET_CUTOFF: ${{ github.event_name == 'schedule' && '2027-02-04 00:00:00' || '2027-01-02 00:00:00' }}
+      REPLAY: ${{ github.event_name == 'schedule' && '2' || inputs.replay || '1' }}
+      DATA_VERSION: v1  # raise it when the collector had an error, so its PRs are not used again
     steps:
+      - if: ${{ github.event_name == 'schedule' }}
+        run: test "$(date +%Y)" = 2027 || { echo "Replay 2 was in 2027. Do not measure it again."; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          ref: ${{ env.REPLAY == '2' && 'replay-locked' || github.sha }}
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9
       - run: uv sync --locked --extra dbt --extra model --extra embed
       # After a failure, a new attempt uses the collected PRs again.
@@ -32,8 +42,8 @@ jobs:
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: data/replay
-          key: replay-${{ github.event_name == 'schedule' && '2' || '1' }}-none
-          restore-keys: replay-${{ github.event_name == 'schedule' && '2' || '1' }}-
+          key: replay-${{ env.REPLAY }}-${{ env.DATA_VERSION }}-none
+          restore-keys: replay-${{ env.REPLAY }}-${{ env.DATA_VERSION }}-
       - if: ${{ steps.cache.outputs.cache-matched-key == '' }}
         run: uv run --no-sync python -m pr_triage.replay_collect "$REPLAY"
         env:
@@ -42,18 +52,18 @@ jobs:
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: data/replay
-          key: replay-${{ github.event_name == 'schedule' && '2' || '1' }}-${{ github.run_id }}-${{ github.run_attempt }}-prs
+          key: replay-${{ env.REPLAY }}-${{ env.DATA_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}-prs
       - run: uv run --no-sync python -m pr_triage.build_local
       - run: uv run --no-sync python -m pr_triage.replay_run prepare "$REPLAY"
       - run: >-
           uv run --no-sync dbt build --project-dir dbt --profiles-dir dbt
-          --vars "{dataset_cutoff: '$DATASET_CUTOFF'}"
+          --vars "{dataset_cutoff: '$(uv run --no-sync python -m pr_triage.replay_collect "$REPLAY" --cutoff)'}"
       - run: uv run --no-sync python -m pr_triage.replay_run measure "$REPLAY"
       - run: cat "out/replay_$REPLAY.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: data/replay
-          key: replay-${{ github.event_name == 'schedule' && '2' || '1' }}-${{ github.run_id }}-${{ github.run_attempt }}-scores
+          key: replay-${{ env.REPLAY }}-${{ env.DATA_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}-scores
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: replay-${{ env.REPLAY }}

@@ -144,6 +144,7 @@ def test_nothing_starts_before_the_lock_and_the_full_window(monkeypatch, tmp_pat
     (tmp_path / "model").write_text("x")
     assert "2027-01-02" in rc.may_start("1", datetime(2027, 1, 1, 23, tzinfo=UTC))
     assert rc.may_start("1", datetime(2027, 1, 2, tzinfo=UTC)) is None
+    assert [rc.dataset_cutoff(r) for r in "12"] == ["2027-01-02 00:00:00", "2027-02-04 00:00:00"]
     assert "2027-02-04" in rc.may_start("2", datetime(2027, 2, 3, 23, tzinfo=UTC))
 
 
@@ -157,7 +158,7 @@ def test_later_endings_and_the_comparison(monkeypatch, tmp_path, capsys):
     answer = {"p0": {"pullRequest": {"createdAt": "2026-01-01T00:00:00Z", "closedAt": "c", "mergedAt": "m"}},
               "p1": {"pullRequest": {"createdAt": "2025-01-01T00:00:00Z", "closedAt": "c", "mergedAt": None}}}
     monkeypatch.setattr(rc, "ask", lambda query, budget: {"data": answer})
-    assert rc.later_endings(con, [REPO], Budget()) == [(1, "c", "m")]
+    assert rc.later_endings(con, [REPO], {3000000001}, Budget()) == [(1, "c", "m")]
     rc.save([rc.to_row(pr(1, createdAt="2026-02-02T00:00:00Z"), REPO, "now")], str(tmp_path / "x"), rc.COLUMNS)
     rc.compare_sources(con, str(tmp_path / "x"), [REPO])
     assert "dataset Cursor | ours OpenAI_Codex | 1 | other opening time 0" in capsys.readouterr().out

@@ -5,7 +5,6 @@ python -m pr_triage.replay_collect 1   the PRs for replay 1 and the history befo
 It uses the search queries of the AIDev authors. The log shows counts only. It never shows how the PRs of the replay ended.
 """
 import json
-import os
 import re
 import sys
 import threading
@@ -226,12 +225,14 @@ def collect(repositories: list[Repository], start: datetime, end: datetime, budg
     return result
 
 
-def later_endings(con: duckdb.DuckDBPyConnection, repositories: list[Repository], budget: Budget) -> list[tuple]:
-    """Some PRs of the dataset were open on its last day and are older than our search. Read how they ended."""
+def later_endings(con: duckdb.DuckDBPyConnection, repositories: list[Repository], found: set[int],
+                  budget: Budget) -> list[tuple]:
+    """Some PRs of the dataset were open on its last day and are not in our search. Read how they ended."""
     names = {repo.repo_id: repo.name for repo in repositories}
-    rows = con.execute(f"""SELECT id, repo_id::BIGINT, "number", created_at FROM pull_request_file
-        WHERE closed_at IS NULL AND merged_at IS NULL AND created_at < '{HISTORY_START}'
+    rows = con.execute("""SELECT id, repo_id::BIGINT, "number", created_at FROM pull_request_file
+        WHERE closed_at IS NULL AND merged_at IS NULL
             AND repo_id::BIGINT IN (SELECT unnest(?)) ORDER BY id""", [list(names)]).fetchall()
+    rows = [row for row in rows if row[0] not in found]
     endings, lost = [], 0
     for start in range(0, len(rows), PAGE):
         part = rows[start:start + PAGE]
@@ -280,8 +281,16 @@ def may_start(replay: str, now: datetime) -> str | None:
     return None if now >= ready else f"the last PRs need time until {ready:%Y-%m-%d}"
 
 
+def dataset_cutoff(replay: str) -> str:
+    """The moment when the last PR of the replay has its full 60 days."""
+    return f"{datetime.fromisoformat(REPLAYS[replay][1]) + timedelta(days=LABEL_WINDOW_DAYS):%Y-%m-%d %H:%M:%S}"
+
+
 def main() -> None:
     replay = sys.argv[1]
+    if "--cutoff" in sys.argv:
+        print(dataset_cutoff(replay))
+        return
     problem = may_start(replay, datetime.now(UTC))
     if problem:
         raise SystemExit(f"Stop: {problem}.")
@@ -304,10 +313,9 @@ def main() -> None:
     for (month, agent), number in sorted(months.items()):
         print("ROW", month, agent, number)
     compare_sources(con, str(folder / "prs.parquet"), repositories)
-    save(later_endings(con, repositories, budget), str(folder / "endings.parquet"), ENDINGS)
+    save(later_endings(con, repositories, set(result.rows), budget), str(folder / "endings.parquet"), ENDINGS)
     print(f"{len(rows):,} PRs, {budget.cost} points")
 
 
 if __name__ == "__main__":
-    os.environ["GITHUB_TOKEN"]  # stop early without a token
     main()

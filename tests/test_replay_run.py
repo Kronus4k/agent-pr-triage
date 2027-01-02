@@ -88,16 +88,17 @@ def test_the_whole_measurement(replay, frame, monkeypatch, tmp_path):
     text = (tmp_path / "out" / "replay_1.md").read_text()
     assert "40 PRs in 1 repositories" in text
     assert "1 more PRs got their agent line after opening" in text
+    assert "1 PRs are left out, because their opening state is not known. 100.0% of them were not merged." in text
     assert "New" not in text
     scores = duckdb.sql(f"SELECT count(*), count(*) FILTER (at_opening), bool_and(flagged) FROM '{base}/scores.parquet'")
     assert scores.fetchall() == [(41, 40, True)]
 
 
 def test_the_rule_for_success():
-    assert rr.verdict(0.60, 0.1, 0.01) == "reached"
-    assert rr.verdict(0.60, 0.1, -0.01) == "partly reached"
-    assert rr.verdict(0.59, 0.1, 0.01) == "partly reached"
-    assert rr.verdict(None, 0.1, 0.0) == "not reached"
+    assert rr.verdict(0.60, 0.01, 0.01) == "reached"
+    assert rr.verdict(0.60, -0.01, 0.01) == rr.verdict(0.60, 0.01, 0.0) == "partly reached"
+    assert rr.verdict(0.59, 0.01, 0.01) == rr.verdict(0.9, 0.0, 0.0) == "not reached"
+    assert rr.verdict(None, 0.1, 0.1) == rr.verdict(0.9, float("nan"), float("nan")) == "not reached"
 
 
 def test_the_ranges_use_whole_repositories():

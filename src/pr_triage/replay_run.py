@@ -102,13 +102,12 @@ def text_of(ends: tuple[float, float]) -> str:
     return "none" if np.isnan(ends[0]) else f"{ends[0]:.1%} to {ends[1]:.1%}"
 
 
-def verdict(precision: float | None, difference: float, low: float) -> str:
-    """The rule for success. It was fixed before the replay."""
-    first = precision is not None and precision >= GOAL
-    second = difference > 0 and low > 0
-    if first and second:
-        return "reached"
-    return "partly reached" if first or second else "not reached"
+def verdict(precision: float | None, real_low: float, main_low: float) -> str:
+    """The rule for success. It was fixed before the replay. The last two are the lower ends of the 95% ranges."""
+    if precision is None or precision < GOAL:
+        return "not reached"
+    wins = (real_low > 0) + (main_low > 0)
+    return ["not reached", "partly reached", "reached"][wins]
 
 
 def report(frame: pd.DataFrame, model: Locked, replay: str, draws: int = DRAWS) -> list[str]:
@@ -125,6 +124,10 @@ def report(frame: pd.DataFrame, model: Locked, replay: str, draws: int = DRAWS) 
     main_name = "recall at 60% precision"
     difference = results[MODEL][main_name] - results[RULE][main_name]
     ends = interval(samples[MODEL][main_name] - samples[RULE][main_name])
+    # A simple rule that misses 60% precision does not count as it is. Then its best limit for these PRs is used.
+    other = "recall" if (results[RULE]["precision"] or 0) >= GOAL else main_name
+    real = results[MODEL]["recall"] - results[RULE][other]
+    real_ends = interval(samples[MODEL]["recall"] - samples[RULE][other])
     parts = [f"# Replay test {replay}", (
         f"{len(label):,} PRs in {len(counts):,} repositories, opened from {frame['opened_at'].min():%Y-%m-%d} to "
         f"{frame['opened_at'].max():%Y-%m-%d}. The largest repository has {counts.iloc[0] / len(label):.1%} of the PRs, "
@@ -136,9 +139,11 @@ def report(frame: pd.DataFrame, model: Locked, replay: str, draws: int = DRAWS) 
     parts.append("## 95% ranges\n\n" + "\n".join(lines))
     parts.append("## The rule for success\n\n" + "\n".join([
         f"1. Precision of the flag: {results[MODEL]['precision'] or 0:.1%}. The goal is at least 60%.",
-        (f"2. Recall at 60% precision against the simple rule: {100 * difference:+.1f} points, "
-        f"range {100 * ends[0]:+.1f} to {100 * ends[1]:+.1f}."),
-        f"\nVerdict: {verdict(results[MODEL]['precision'], difference, ends[0])}"]))
+        (f"2. Recall of the flag against the simple rule ({other}): {100 * real:+.1f} points, "
+         f"range {100 * real_ends[0]:+.1f} to {100 * real_ends[1]:+.1f}."),
+        (f"3. Recall at 60% precision against the simple rule: {100 * difference:+.1f} points, "
+         f"range {100 * ends[0]:+.1f} to {100 * ends[1]:+.1f}."),
+        f"\nVerdict: {verdict(results[MODEL]['precision'], real_ends[0], ends[0])}"]))
     parts.append("## Recall at other precision levels\n\n" + table(
         {name: {f"{level:.0%}": best_limit(label, score, level)[1] for level in (0.5, 0.6, 0.7, 0.8, 0.9)}
          for name, score in scores.items()}))
@@ -160,7 +165,12 @@ def report(frame: pd.DataFrame, model: Locked, replay: str, draws: int = DRAWS) 
 def measure(con: duckdb.DuckDBPyConnection, replay: str) -> None:
     source, model = folder(replay), read_locked()
     frame = read(con, source)
-    write(f"replay_{replay}.md", report(frame, model, replay))
+    unknown = con.execute(f"""SELECT count(*), avg(f.{LABEL}) FROM raw.opening_text o JOIN features.pr_features f USING (pr_id)
+        WHERE o.status <> 'found'""").fetchone()
+    left_out = f"{unknown[0]:,} PRs are left out, because their opening state is not known."
+    if unknown[0]:
+        left_out += f" {unknown[1]:.1%} of them were not merged."
+    write(f"replay_{replay}.md", [*report(frame, model, replay), left_out])
     scored = frame[["pr_id", "repo_id", "opened_at", "agent", "at_opening", LABEL]].assign(
         score=model.score(frame), rule_score=model.rule(frame), flagged=lambda d: d["score"] >= model.saved["limit"])
     with duckdb.connect() as out:
