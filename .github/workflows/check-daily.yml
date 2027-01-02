@@ -1,0 +1,33 @@
+name: check-daily
+# Scores the PRs of Replay 1 with the code of the daily job. The scores must be the same as in the replay.
+# The features get no label here, because the daily job computes none. The log shows counts and differences only.
+on:
+  push:
+    paths:
+      - src/pr_triage/daily_score.py
+      - .github/workflows/check-daily.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PR_TRIAGE_DUCKDB: ${{ github.workspace }}/data/pr_triage.duckdb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9
+      - run: uv sync --locked --extra dbt --extra model --extra embed
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: data/replay
+          key: replay-1-v1-none
+          restore-keys: replay-1-v1-
+          fail-on-cache-miss: true
+      - run: uv run --no-sync python -m pr_triage.build_local
+      - run: uv run --no-sync python -m pr_triage.replay_run prepare 1
+      - run: uv run --no-sync dbt build --project-dir dbt --profiles-dir dbt
+      - run: uv run --no-sync python -m pr_triage.daily_score check 1
