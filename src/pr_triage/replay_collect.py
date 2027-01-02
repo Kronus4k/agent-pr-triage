@@ -5,6 +5,7 @@ python -m pr_triage.replay_collect 1   the PRs for replay 1 and the history befo
 It uses the search queries of the AIDev authors. The log shows counts only. It never shows how the PRs of the replay ended.
 """
 import json
+import pathlib
 import re
 import sys
 import threading
@@ -287,25 +288,17 @@ def dataset_cutoff(replay: str) -> str:
     return f"{datetime.fromisoformat(REPLAYS[replay][1]) + timedelta(days=LABEL_WINDOW_DAYS):%Y-%m-%d %H:%M:%S}"
 
 
-def main() -> None:
-    replay = sys.argv[1]
-    if "--cutoff" in sys.argv:
-        print(dataset_cutoff(replay))
-        return
-    problem = may_start(replay, datetime.now(UTC))
-    if problem:
-        raise SystemExit(f"Stop: {problem}.")
+def gather(folder: pathlib.Path, end: datetime) -> None:
+    """Read the agent PRs of the repositories until `end` and save them."""
     budget = Budget(time.time() + 300 * 60)
     con = connect("pull_request", "repository")
     known = dict(con.execute("SELECT lower(full_name), id FROM repository_file").fetchall())
     repositories, counts = find_repositories(replay_repositories(), known, budget)
     print("repositories:", len(repositories), dict(counts))
-    start, end = (datetime.fromisoformat(d).replace(tzinfo=UTC) for d in (HISTORY_START, REPLAYS[replay][1]))
-    result = collect(repositories, start, end, budget)
+    result = collect(repositories, datetime.fromisoformat(HISTORY_START).replace(tzinfo=UTC), end, budget)
     print("counts:", dict(result.counts), "missing:", sum(result.missing.values()))
     if too_many_missing(result):
         raise SystemExit("Stop: too many search results are missing.")
-    folder = ROOT / "data" / "replay" / replay
     folder.mkdir(parents=True, exist_ok=True)
     rows = sorted(result.rows.values())
     save(rows, str(folder / "prs.parquet"), COLUMNS)
@@ -316,6 +309,17 @@ def main() -> None:
     compare_sources(con, str(folder / "prs.parquet"), repositories)
     save(later_endings(con, repositories, {(row[9], row[1]) for row in rows}, budget), str(folder / "endings.parquet"), ENDINGS)
     print(f"{len(rows):,} PRs, {budget.cost} points")
+
+
+def main() -> None:
+    replay = sys.argv[1]
+    if "--cutoff" in sys.argv:
+        print(dataset_cutoff(replay))
+        return
+    problem = may_start(replay, datetime.now(UTC))
+    if problem:
+        raise SystemExit(f"Stop: {problem}.")
+    gather(ROOT / "data" / "replay" / replay, datetime.fromisoformat(REPLAYS[replay][1]).replace(tzinfo=UTC))
 
 
 if __name__ == "__main__":

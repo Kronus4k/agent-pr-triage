@@ -1,12 +1,10 @@
 name: store-replay
 # Saves the replay in Snowflake and exports the final tables to Parquet. Runs only from main.
+# Replay 2 is saved by itself on February 4, 2027, about 9 hours after the replay starts. February 5 is a second chance.
 # The files stay in the workflow cache. They are not published, because a PR number leads to a person.
 on:
-  push:
-    branches: [main]
-    paths:
-      - src/pr_triage/store_replay.py
-      - .github/workflows/store-replay.yml
+  schedule:
+    - cron: "17 14 4,5 2 *"
   workflow_dispatch:
     inputs:
       replay:
@@ -19,7 +17,7 @@ permissions:
 concurrency:
   group: snowflake
 env:
-  REPLAY: ${{ inputs.replay || '1' }}
+  REPLAY: ${{ github.event_name == 'schedule' && '2' || inputs.replay }}
 jobs:
   store:
     if: github.ref == 'refs/heads/main'
@@ -29,6 +27,8 @@ jobs:
     env:
       SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
     steps:
+      - if: ${{ github.event_name == 'schedule' }}
+        run: test "$(date +%Y)" = 2027 || { echo "Replay 2 was in 2027."; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
