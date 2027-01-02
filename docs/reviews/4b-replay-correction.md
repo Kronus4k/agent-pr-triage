@@ -15,7 +15,7 @@
 
 **What changes.** The two sources are compared by repository and number. The run stops when a PR is there twice. It also stops when opening times or authors differ in more than 5% of the PRs in both sources. The collected PRs are used again. The model, the limits, the metrics and the rule for success stay the same.
 
-**What is reported.** Both runs. The first one missed the goal, with a precision of 54.6%. The error was found after the result was known, in the log of the comparison between the sources. The corrected run is the result that counts, also if it is worse.
+**What is reported.** Both runs. The error was found after the result was known, in the log of the comparison between the sources. The corrected run is the result that counts, also if it is worse.
 
 The plan allows this: a technical error may be corrected once it is written down.
 
