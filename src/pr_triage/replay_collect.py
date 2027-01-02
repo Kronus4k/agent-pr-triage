@@ -101,10 +101,11 @@ class Repository:
 class Result:
     rows: dict[int, tuple] = field(default_factory=dict)
     counts: Counter = field(default_factory=Counter)
+    missing: Counter = field(default_factory=Counter)  # by repository
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
-def find_repositories(names: list[str], budget: Budget) -> tuple[list[Repository], Counter]:
+def find_repositories(names: list[str], known: dict[str, int], budget: Budget) -> tuple[list[Repository], Counter]:
     found, counts = [], Counter()
     for start in range(0, len(names), 50):
         part = names[start:start + 50]
@@ -112,13 +113,14 @@ def find_repositories(names: list[str], budget: Budget) -> tuple[list[Repository
         for i, name in enumerate(part):
             owner, short = (json.dumps(piece) for piece in name.split("/"))
             fields.append(f"r{i}: repository(owner: {owner}, name: {short}) {{ databaseId nameWithOwner isArchived }}")
-        data = (ask(f"query {{ {LIMIT} {' '.join(fields)} }}", budget) or {}).get("data")
-        if data is None:
-            raise SystemExit("Stop: GitHub did not answer the question about the repositories.")
+        data = ask_or_stop(f"query {{ {LIMIT} {' '.join(fields)} }}", budget, may_be_gone=True)
         for i, name in enumerate(part):
             repo = data.get(f"r{i}")
             if repo is None:
                 counts["not found"] += 1
+                continue
+            if repo["databaseId"] != known.get(name):  # another repository has the old name now
+                counts["another repository"] += 1
                 continue
             counts["archived"] += repo["isArchived"]
             counts["moved"] += repo["nameWithOwner"].lower() != name
@@ -129,17 +131,21 @@ def find_repositories(names: list[str], budget: Budget) -> tuple[list[Repository
 def search_text(repo: Repository, rule: str, start: datetime, end: datetime) -> str:
     """GitHub counts both ends of a range, so the range stops one second before the end."""
     last = end - timedelta(seconds=1)
-    return f"repo:{repo.name} is:pr {rule} created:{start:%Y-%m-%dT%H:%M:%SZ}..{last:%Y-%m-%dT%H:%M:%SZ}"
+    return f"repo:{repo.name} is:pr {rule} created:{start:%Y-%m-%dT%H:%M:%SZ}..{last:%Y-%m-%dT%H:%M:%SZ} sort:created-asc"
 
 
-def ask_or_stop(query: str, budget: Budget) -> dict:
-    """A search without an answer would lose PRs without a trace, so the run stops. Large pages can be too much work."""
+def ask_or_stop(query: str, budget: Budget, may_be_gone: bool = False) -> dict:
+    """An answer with a hole would lose PRs without a trace, so the run stops. Large pages can be too much work.
+
+    may_be_gone: GitHub may say NOT_FOUND. Every other problem is asked again.
+    """
     for attempt in range(6):
         answer = ask(query.replace(f"first: {PAGE},", "first: 10,") if attempt > 1 else query, budget) or {}
-        data = answer.get("data")
-        if data and not answer.get("errors") and all(value is not None for value in data.values()):
+        data, errors = answer.get("data"), answer.get("errors") or []
+        gone = {e["path"][0] for e in errors if may_be_gone and e.get("type") == "NOT_FOUND" and e.get("path")}
+        if data and len(gone) == len(errors) and all(v is not None or k in gone for k, v in data.items()):
             return data
-        time.sleep(5 * attempt)
+        time.sleep(30 * attempt)  # also long enough for the limits that GitHub does not explain
     raise SystemExit("Stop: GitHub gave no complete answer.")
 
 
@@ -165,31 +171,46 @@ def windows(repo: Repository, rule: str, start: datetime, end: datetime, number:
     return [w for half, n in zip(halves, numbers, strict=True) for w in windows(repo, rule, *half, n, budget)]
 
 
-def read_window(window: tuple, budget: Budget, result: Result) -> None:
-    repo, rule, start, end, number = window
-    cursor, seen = "", 0
+def read_pages(search: str, budget: Budget) -> dict[str, dict]:
+    """All PRs of one search by id. An empty entry means that GitHub did not give the PR."""
+    found, cursor = {}, ""
     while True:
-        data = ask_or_stop(f"query {{ {LIMIT} found: search(type: ISSUE, query: {json.dumps(search_text(repo, rule, start, end))}, "
+        data = ask_or_stop(f"query {{ {LIMIT} found: search(type: ISSUE, query: {json.dumps(search)}, "
                            f"first: {PAGE},{cursor}) {{ pageInfo {{ hasNextPage endCursor }} nodes {{ ... on PullRequest "
                            f"{{ {FIELDS} }} }} }} }}", budget)
-        read_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        with result.lock:
-            for pr in data["found"]["nodes"]:
-                seen += 1
-                row = to_row(pr, repo, read_at) if pr else None
-                if row is None:
-                    result.counts["found by the search, but not by the rules"] += 1
-                elif pr["repository"]["databaseId"] != repo.repo_id:
-                    result.counts["in another repository"] += 1
-                else:
-                    result.rows[row[0]] = row
+        found |= {pr["fullDatabaseId"]: pr for pr in data["found"]["nodes"] if pr}
         page = data["found"]["pageInfo"]
         if not page["hasNextPage"]:
-            break
+            return found
         cursor = f" after: {json.dumps(page['endCursor'])}"
+
+
+def read_window(window: tuple, budget: Budget, result: Result) -> None:
+    repo, rule, start, end, number = window
+    found: dict[str, dict] = {}
+    for _ in range(3):
+        found |= read_pages(search_text(repo, rule, start, end), budget)
+        if len(found) >= number:
+            break
+    read_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     with result.lock:
-        result.counts["search results"] += seen
-        result.counts["missing search results"] += max(0, number - seen)
+        result.counts["search results"] += len(found)
+        result.missing[repo.repo_id] += max(0, number - len(found))
+        for pr in found.values():
+            row = to_row(pr, repo, read_at)
+            if pr["repository"]["databaseId"] != repo.repo_id:
+                result.counts["in another repository"] += 1
+            elif row is None:
+                result.counts[f"not by the rules: {rule}"] += 1
+            else:
+                result.rows[row[0]] = row
+
+
+def too_many_missing(result: Result) -> bool:
+    """Look at all repositories together and at each one."""
+    size = Counter(row[9] for row in result.rows.values())
+    return (sum(result.missing.values()) > 0.005 * result.counts["search results"]
+            or any(n > 5 and n > 0.02 * size[repo] for repo, n in result.missing.items()))
 
 
 def collect(repositories: list[Repository], start: datetime, end: datetime, budget: Budget) -> Result:
@@ -219,7 +240,7 @@ def later_endings(con: duckdb.DuckDBPyConnection, repositories: list[Repository]
             owner, short = (json.dumps(piece) for piece in names[repo_id].split("/"))
             fields.append(f"p{i}: repository(owner: {owner}, name: {short}) {{ "
                           f"pullRequest(number: {number}) {{ createdAt closedAt mergedAt }} }}")
-        data = (ask(f"query {{ {LIMIT} {' '.join(fields)} }}", budget) or {}).get("data") or {}
+        data = ask_or_stop(f"query {{ {LIMIT} {' '.join(fields)} }}", budget, may_be_gone=True)
         for i, (pr_id, _, _, opened) in enumerate(part):
             pr = (data.get(f"p{i}") or {}).get("pullRequest")
             if pr and moment(pr["createdAt"]) == moment(opened):
@@ -265,12 +286,14 @@ def main() -> None:
     if problem:
         raise SystemExit(f"Stop: {problem}.")
     budget = Budget(time.time() + 300 * 60)
-    repositories, counts = find_repositories(replay_repositories(), budget)
+    con = connect("pull_request", "repository")
+    known = dict(con.execute("SELECT lower(full_name), id FROM repository_file").fetchall())
+    repositories, counts = find_repositories(replay_repositories(), known, budget)
     print("repositories:", len(repositories), dict(counts))
     start, end = (datetime.fromisoformat(d).replace(tzinfo=UTC) for d in (HISTORY_START, REPLAYS[replay][1]))
     result = collect(repositories, start, end, budget)
-    print("counts:", dict(result.counts))
-    if result.counts["missing search results"] > 0.005 * result.counts["search results"]:
+    print("counts:", dict(result.counts), "missing:", sum(result.missing.values()))
+    if too_many_missing(result):
         raise SystemExit("Stop: too many search results are missing.")
     folder = ROOT / "data" / "replay" / replay
     folder.mkdir(parents=True, exist_ok=True)
@@ -280,7 +303,6 @@ def main() -> None:
     months = Counter((row[6][:7], row[2]) for row in rows)
     for (month, agent), number in sorted(months.items()):
         print("ROW", month, agent, number)
-    con = connect("pull_request")
     compare_sources(con, str(folder / "prs.parquet"), repositories)
     save(later_endings(con, repositories, budget), str(folder / "endings.parquet"), ENDINGS)
     print(f"{len(rows):,} PRs, {budget.cost} points")

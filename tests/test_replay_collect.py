@@ -62,7 +62,7 @@ class GitHub:
         self.prs, self.failures = prs, 0
 
     def find(self, text):
-        start, end = (datetime.fromisoformat(t) for t in re.search(r"created:(\S+?)\.\.(\S+?)\"?$", text).groups())
+        start, end = (datetime.fromisoformat(t) for t in re.search(r"created:(\S+)\.\.(\S+) sort:created-asc$", text).groups())
         if "head:codex/" not in text:
             return []
         return [p for p in self.prs if start <= datetime.fromisoformat(p["createdAt"]) <= end]
@@ -93,13 +93,42 @@ def test_every_pr_is_found_once(monkeypatch):
     monkeypatch.setattr(rc.time, "sleep", lambda s: None)
     result = rc.collect([REPO], START, END, Budget())
     assert len(result.rows) == 2500 == result.counts["search results"]
-    assert not result.counts["missing search results"]
+    assert not rc.too_many_missing(result)
 
 
 def test_the_end_day_is_not_included(monkeypatch):
     prs = [pr(1, createdAt="2026-11-02T23:59:59Z"), pr(2, createdAt="2026-11-03T00:00:00Z")]
     monkeypatch.setattr(rc, "ask", GitHub(prs))
     assert [r[1] for r in rc.collect([REPO], START, END, Budget()).rows.values()] == [1]
+
+
+def test_a_pr_that_github_hides_is_counted(monkeypatch):
+    class Repeats(GitHub):
+        def __call__(self, query, budget):
+            answer = super().__call__(query, budget)
+            for part in (answer or {"data": {}})["data"].values():
+                part["nodes"] = [None if p["number"] % 10 == 0 else p for p in part["nodes"]]
+            return answer
+    monkeypatch.setattr(rc, "ask", Repeats(many(100)))
+    monkeypatch.setattr(rc.time, "sleep", lambda s: None)
+    result = rc.collect([REPO], START, END, Budget())
+    assert (len(result.rows), result.missing[7]) == (90, 10)
+    assert rc.too_many_missing(result)
+
+
+def test_only_a_clear_answer_removes_a_repository(monkeypatch):
+    def github(kind):
+        good = {"databaseId": 7, "nameWithOwner": "New/b", "isArchived": False}
+        return lambda query, budget: {"data": {"r0": good, "r1": None, "r2": good},
+                                      "errors": [{"path": ["r1"], "type": kind}]}
+    monkeypatch.setattr(rc.time, "sleep", lambda s: None)
+    monkeypatch.setattr(rc, "ask", github("NOT_FOUND"))
+    found, counts = rc.find_repositories(["a/b", "gone/x", "c/d"], {"a/b": 7, "gone/x": 1, "c/d": 8}, Budget())
+    assert found == [rc.Repository("a/b", "New/b", 7)]
+    assert dict(counts) == {"archived": 0, "moved": 1, "not found": 1, "another repository": 1}
+    monkeypatch.setattr(rc, "ask", github("TIMEOUT"))
+    with pytest.raises(SystemExit):
+        rc.find_repositories(["a/b", "gone/x", "c/d"], {}, Budget())
 
 
 def test_no_answer_stops_the_run(monkeypatch):
