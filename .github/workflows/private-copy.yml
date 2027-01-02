@@ -1,0 +1,61 @@
+name: private-copy
+# Copies the final tables and the daily scores to a private repository. The tables lead to persons, so they are never public.
+# Started by hand. The token may write only to that one repository.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: private-copy
+jobs:
+  copy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: snowflake
+    timeout-minutes: 15
+    steps:
+      - name: Check the token
+        env:
+          TOKEN: ${{ secrets.PRIVATE_COPY_TOKEN }}
+        run: test -n "$TOKEN" || { echo "The secret PRIVATE_COPY_TOKEN is missing."; exit 1; }
+      - name: Check that the target is private
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_COPY_TOKEN }}
+        run: test "$(gh api repos/Kronus4k/agent-pr-triage-data --jq .private)" = true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Kronus4k/agent-pr-triage-data
+          token: ${{ secrets.PRIVATE_COPY_TOKEN }}
+          path: copy
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: data/final
+          key: final-tables-53237199957-1  # the export of Replay 1
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: data/final
+          key: final-tables-replay-none
+          restore-keys: final-tables-replay-
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: data/daily
+          key: daily-scores-daily-none
+          restore-keys: daily-scores-daily-
+      - name: Copy and compare
+        run: |
+          for part in final daily; do
+            test -d "data/$part" || { echo "$part: nothing to copy yet"; continue; }
+            mkdir -p "copy/$part"
+            cp -r "data/$part/." "copy/$part/"
+            diff -r "data/$part" "copy/$part"
+          done
+          cd copy
+          git config user.name "Umar Sajjad"
+          git config user.email "92534408+Kronus4k@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && { echo "Nothing new."; exit 0; }
+          git commit -qm "Copy the final tables"
+          git push -q
+          test "$(git rev-parse HEAD)" = "$(git ls-remote origin HEAD | cut -f1)"
+          echo "Files in the copy: $(git ls-files | wc -l)"
